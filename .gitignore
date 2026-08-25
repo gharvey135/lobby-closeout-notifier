@@ -1,0 +1,15 @@
+# Secrets - these live in ~/.toast-tablelist, never here
+.dev.vars
+worker/.dev.vars
+*.env
+client_secret
+*_token
+*_secret
+
+# Local state and build junk
+notify.log
+notify.db
+__pycache__/
+*.pyc
+node_modules/
+.wrangler/

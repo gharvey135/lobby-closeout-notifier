@@ -1,0 +1,28 @@
+app = "lobby6w-closeout"
+primary_region = "dfw"          # Dallas - closest to Austin
+
+[build]
+
+[env]
+  PORT = "8080"
+  NOTIFY_BACKEND = "telegram"
+  STATE_DIR = "/data"
+  DRY_RUN = "1"                 # flip to "0" via `fly secrets` when ready
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = false    # must stay awake for webhooks
+  auto_start_machines = true
+  min_machines_running = 1      # never scale to zero
+
+[[http_service.checks]]
+  interval = "30s"
+  timeout = "5s"
+  grace_period = "10s"
+  method = "GET"
+  path = "/health"
+
+[[mounts]]
+  source = "closeout_data"
+  destination = "/data"

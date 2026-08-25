@@ -1,0 +1,17 @@
+name = "lobby-closeout"
+main = "src/worker.js"
+compatibility_date = "2026-08-01"
+
+[vars]
+DRY_RUN = "1"          # flip to "0" with: npx wrangler deploy --var DRY_RUN:0
+                       # (secrets are set separately via `wrangler secret put`)
+
+[[d1_databases]]
+binding = "DB"
+database_name = "lobby-closeout"
+database_id = "9765e2f6-bec0-4f85-8143-e0c53f6b279e"
+
+# Retain logs so a shift can be reviewed afterwards, not only watched live.
+[observability]
+enabled = true
+head_sampling_rate = 1

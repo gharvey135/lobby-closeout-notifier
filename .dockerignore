@@ -1,0 +1,4 @@
+*.log
+*.json
+!table_mapping.json
+__pycache__/

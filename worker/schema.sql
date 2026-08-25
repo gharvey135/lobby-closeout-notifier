@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS seen_event (
+  guid TEXT PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS notified (
+  order_guid TEXT PRIMARY KEY,
+  at TEXT
+);

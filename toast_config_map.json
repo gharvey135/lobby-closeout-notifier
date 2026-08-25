@@ -1,0 +1,184 @@
+{
+  "tables": {
+    "8f51b06e-4f42-4801-865a-35573d7b8677": {
+      "name": "DJ",
+      "serviceAreaGuid": "026624fd-e686-4fbb-a39d-65a0515e3b98",
+      "serviceAreaName": "Dining Room",
+      "revenueCenterGuid": "c3070c99-f1a4-4a69-ab28-c10fc635638e",
+      "revenueCenterName": "Bottle"
+    },
+    "045c2df7-a97f-409e-9e64-6f559a96c7bd": {
+      "name": "DJ1",
+      "serviceAreaGuid": "026624fd-e686-4fbb-a39d-65a0515e3b98",
+      "serviceAreaName": "Dining Room",
+      "revenueCenterGuid": "c3070c99-f1a4-4a69-ab28-c10fc635638e",
+      "revenueCenterName": "Bottle"
+    },
+    "82c7eb5e-33cd-4fe2-be17-4acbdf67c8e6": {
+      "name": "DJ2",
+      "serviceAreaGuid": "026624fd-e686-4fbb-a39d-65a0515e3b98",
+      "serviceAreaName": "Dining Room",
+      "revenueCenterGuid": "c3070c99-f1a4-4a69-ab28-c10fc635638e",
+      "revenueCenterName": "Bottle"
+    },
+    "b4f91827-b022-4204-8672-1b4210e8596a": {
+      "name": "DJ3",
+      "serviceAreaGuid": "026624fd-e686-4fbb-a39d-65a0515e3b98",
+      "serviceAreaName": "Dining Room",
+      "revenueCenterGuid": "c3070c99-f1a4-4a69-ab28-c10fc635638e",
+      "revenueCenterName": "Bottle"
+    },
+    "cd6e6112-dd00-4f48-9909-3e7e890af748": {
+      "name": "DJ4",
+      "serviceAreaGuid": "026624fd-e686-4fbb-a39d-65a0515e3b98",
+      "serviceAreaName": "Dining Room",
+      "revenueCenterGuid": "c3070c99-f1a4-4a69-ab28-c10fc635638e",
+      "revenueCenterName": "Bottle"
+    },
+    "18ada6d1-e7ec-4b2c-bb57-f0db8ae7247e": {
+      "name": "DJ5",
+      "serviceAreaGuid": "026624fd-e686-4fbb-a39d-65a0515e3b98",
+      "serviceAreaName": "Dining Room",
+      "revenueCenterGuid": "c3070c99-f1a4-4a69-ab28-c10fc635638e",
+      "revenueCenterName": "Bottle"
+    },
+    "a3f0af7e-5bf9-4fb8-bcfa-0af1d6653df4": {
+      "name": "DJ6",
+      "serviceAreaGuid": "026624fd-e686-4fbb-a39d-65a0515e3b98",
+      "serviceAreaName": "Dining Room",
+      "revenueCenterGuid": "c3070c99-f1a4-4a69-ab28-c10fc635638e",
+      "revenueCenterName": "Bottle"
+    },
+    "da21ede6-9c29-4e71-8468-d0b176a0cb75": {
+      "name": "F1",
+      "serviceAreaGuid": "026624fd-e686-4fbb-a39d-65a0515e3b98",
+      "serviceAreaName": "Dining Room",
+      "revenueCenterGuid": "c3070c99-f1a4-4a69-ab28-c10fc635638e",
+      "revenueCenterName": "Bottle"
+    },
+    "f9c05d25-f129-4ed3-a163-2c1dfc54ae03": {
+      "name": "F2",
+      "serviceAreaGuid": "026624fd-e686-4fbb-a39d-65a0515e3b98",
+      "serviceAreaName": "Dining Room",
+      "revenueCenterGuid": "c3070c99-f1a4-4a69-ab28-c10fc635638e",
+      "revenueCenterName": "Bottle"
+    },
+    "17214f1b-67c5-421b-a5b5-ec8e08df91a2": {
+      "name": "F3",
+      "serviceAreaGuid": "026624fd-e686-4fbb-a39d-65a0515e3b98",
+      "serviceAreaName": "Dining Room",
+      "revenueCenterGuid": "c3070c99-f1a4-4a69-ab28-c10fc635638e",
+      "revenueCenterName": "Bottle"
+    },
+    "79b04a66-3ff6-46d3-8a50-579867ad6542": {
+      "name": "F4",
+      "serviceAreaGuid": "026624fd-e686-4fbb-a39d-65a0515e3b98",
+      "serviceAreaName": "Dining Room",
+      "revenueCenterGuid": "c3070c99-f1a4-4a69-ab28-c10fc635638e",
+      "revenueCenterName": "Bottle"
+    },
+    "81e97ad2-56cd-4f7f-972d-5a6cd89b45e2": {
+      "name": "F5",
+      "serviceAreaGuid": "026624fd-e686-4fbb-a39d-65a0515e3b98",
+      "serviceAreaName": "Dining Room",
+      "revenueCenterGuid": "c3070c99-f1a4-4a69-ab28-c10fc635638e",
+      "revenueCenterName": "Bottle"
+    },
+    "bcd7c032-ae2e-4eaf-b724-f8f8f0642faa": {
+      "name": "F6",
+      "serviceAreaGuid": "026624fd-e686-4fbb-a39d-65a0515e3b98",
+      "serviceAreaName": "Dining Room",
+      "revenueCenterGuid": "c3070c99-f1a4-4a69-ab28-c10fc635638e",
+      "revenueCenterName": "Bottle"
+    },
+    "1253b602-78ac-4bdf-aa5e-2bbf3fddfefa": {
+      "name": "S1",
+      "serviceAreaGuid": "026624fd-e686-4fbb-a39d-65a0515e3b98",
+      "serviceAreaName": "Dining Room",
+      "revenueCenterGuid": "c3070c99-f1a4-4a69-ab28-c10fc635638e",
+      "revenueCenterName": "Bottle"
+    },
+    "8a63ab02-c733-4c17-82e8-3255e0c668cb": {
+      "name": "S2",
+      "serviceAreaGuid": "026624fd-e686-4fbb-a39d-65a0515e3b98",
+      "serviceAreaName": "Dining Room",
+      "revenueCenterGuid": "c3070c99-f1a4-4a69-ab28-c10fc635638e",
+      "revenueCenterName": "Bottle"
+    },
+    "05108450-4f80-408d-ae19-68942512b03c": {
+      "name": "dance",
+      "serviceAreaGuid": "026624fd-e686-4fbb-a39d-65a0515e3b98",
+      "serviceAreaName": "Dining Room",
+      "revenueCenterGuid": "c3070c99-f1a4-4a69-ab28-c10fc635638e",
+      "revenueCenterName": "Bottle"
+    }
+  },
+  "revenueCenters": {
+    "341c5536-1759-4aa2-8f59-00cae3f35ef1": {
+      "guid": "341c5536-1759-4aa2-8f59-00cae3f35ef1",
+      "entityType": "RevenueCenter",
+      "name": "Patio",
+      "description": ""
+    },
+    "5156c72e-79be-40ed-90cd-52f98c94064b": {
+      "guid": "5156c72e-79be-40ed-90cd-52f98c94064b",
+      "entityType": "RevenueCenter",
+      "name": "Host",
+      "description": ""
+    },
+    "bb7bd2db-42f1-4c55-a024-2b4337febb01": {
+      "guid": "bb7bd2db-42f1-4c55-a024-2b4337febb01",
+      "entityType": "RevenueCenter",
+      "name": "Bar",
+      "description": ""
+    },
+    "c3070c99-f1a4-4a69-ab28-c10fc635638e": {
+      "guid": "c3070c99-f1a4-4a69-ab28-c10fc635638e",
+      "entityType": "RevenueCenter",
+      "name": "Bottle",
+      "description": ""
+    }
+  },
+  "serviceAreas": {
+    "026624fd-e686-4fbb-a39d-65a0515e3b98": {
+      "guid": "026624fd-e686-4fbb-a39d-65a0515e3b98",
+      "entityType": "ServiceArea",
+      "name": "Dining Room",
+      "revenueCenter": {
+        "guid": "c3070c99-f1a4-4a69-ab28-c10fc635638e",
+        "entityType": "RevenueCenter",
+        "externalId": null
+      }
+    },
+    "49df8471-7a92-4cc2-a291-ccd2011f31e0": {
+      "guid": "49df8471-7a92-4cc2-a291-ccd2011f31e0",
+      "entityType": "ServiceArea",
+      "name": "Hostess Stand",
+      "revenueCenter": {
+        "guid": "5156c72e-79be-40ed-90cd-52f98c94064b",
+        "entityType": "RevenueCenter",
+        "externalId": null
+      }
+    },
+    "542a15d5-5b18-4a2e-be41-faba9150f7c0": {
+      "guid": "542a15d5-5b18-4a2e-be41-faba9150f7c0",
+      "entityType": "ServiceArea",
+      "name": "Patio",
+      "revenueCenter": {
+        "guid": "341c5536-1759-4aa2-8f59-00cae3f35ef1",
+        "entityType": "RevenueCenter",
+        "externalId": null
+      }
+    },
+    "97498c69-d4c6-494a-aa3d-ae4bf9446aa0": {
+      "guid": "97498c69-d4c6-494a-aa3d-ae4bf9446aa0",
+      "entityType": "ServiceArea",
+      "name": "Bar",
+      "revenueCenter": {
+        "guid": "bb7bd2db-42f1-4c55-a024-2b4337febb01",
+        "entityType": "RevenueCenter",
+        "externalId": null
+      }
+    }
+  }
+}
