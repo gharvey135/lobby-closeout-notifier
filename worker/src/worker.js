@@ -8,8 +8,8 @@
  */
 import { TABLES, BOTTLE_RC } from "./tables.js";
 import { handleDeclines, nightlyDeclineSummary } from "./declines.js";
-import { nightlyMinimumSummary, venueHour } from "./minimums.js";
-import { liveSpend, renderHTML, renderText, businessDate } from "./spend.js";
+import { liveSpend, renderHTML, renderText, businessDate, venueHour,
+         nightlySpendSummary } from "./spend.js";
 
 const VENUE_TZ = "America/Chicago";
 
@@ -157,11 +157,12 @@ export default {
     const h = venueHour();
     const jobs = [];
 
-    // Minimums live in TableList, not Toast, so minimum alerting is parked.
-    // The nightly summary still runs; it needs no minimums to be useful.
+    // After the 4am business-date roll, the night is final. The spend recap
+    // shares the page's aggregation so the two can never report different
+    // numbers for the same table.
     if (h >= 5) {
       jobs.push(["declines", nightlyDeclineSummary(env)]);
-      jobs.push(["min-summary", nightlyMinimumSummary(env)]);
+      jobs.push(["spend-summary", nightlySpendSummary(env)]);
     }
 
     ctx.waitUntil(Promise.allSettled(jobs.map(([, p]) => p)).then((rs) =>

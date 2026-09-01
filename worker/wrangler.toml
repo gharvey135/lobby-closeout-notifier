@@ -5,7 +5,6 @@ compatibility_date = "2026-08-01"
 [vars]
 DRY_RUN = "1"
 DECLINE_ALERT_MIN = "100"   # alert on single declines at or above this
-MINIMUM_BASIS = "subtotal"  # subtotal | subtotal_plus_sc | card_total_less_tip
 TOAST_HOST = "https://ws-api.toasttab.com"
 # DRY_RUN: flip with `npx wrangler deploy --var DRY_RUN:0`
 # secrets are set separately via `wrangler secret put`
@@ -22,8 +21,8 @@ head_sampling_rate = 1
 
 # Crons are UTC; the handler dispatches on venue-local hour, so DST shifts the
 # wall-clock time by an hour but never sends the wrong job.
-#   05:30 UTC = 00:30 CDT  mid-shift checkpoint
-#   06:15 UTC = 01:15 CDT  mid-shift checkpoint, last chance to upsell
 #   10:00 UTC = 05:00 CDT  after the 4am business-date roll: nightly summaries
+# Mid-shift crons were removed: the page is pulled on demand and is always
+# current, so a scheduled push would only add stale duplicates.
 [triggers]
-crons = ["30 5 * * *", "15 6 * * *", "0 10 * * *"]
+crons = ["0 10 * * *"]

@@ -177,6 +177,12 @@ export function renderHTML(s, { refresh = 60 } = {}) {
   }).format(new Date());
   const total = s.rows.reduce((a, r) => a + r.itemSales, 0);
 
+  // YYYYMMDD -> YYYY-MM-DD for the native date picker, and a friendly label.
+  const iso = `${s.date.slice(0, 4)}-${s.date.slice(4, 6)}-${s.date.slice(6, 8)}`;
+  const label = new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC", weekday: "short", month: "short", day: "numeric",
+  }).format(new Date(iso + "T12:00:00Z"));
+
   const cards = s.rows.map((r) => {
     const items = [...r.items.entries()]
       .sort((a, b) => b[1].amount - a[1].amount)
@@ -184,9 +190,9 @@ export function renderHTML(s, { refresh = 60 } = {}) {
                        `<b>$${money(v.amount)}</b></li>`).join("");
     return `<article class="t${r.open ? " open" : ""}">
       <header><h2>${esc(r.table)}</h2><div class="amt">$${money(r.itemSales)}</div></header>
-      <div class="meta">${esc([...r.servers].join(", ") || "no server")}
-        &middot; ${r.guests} guests &middot; check ${esc(r.checks.join(", "))}
+      <div class="srv">${esc([...r.servers].join(", ") || "no server")}
         ${r.open ? '<span class="badge">OPEN</span>' : ""}</div>
+      <div class="meta">${r.guests} guests &middot; check ${esc(r.checks.join(", "))}</div>
       <ul class="items">${items || "<li><span>nothing rung</span></li>"}</ul>
       <div class="sub">tax $${money(r.tax)} &middot; svc $${money(r.serviceCharge)}
         &middot; tips $${money(r.tips)} &middot; collected $${money(r.paid + r.tips)}</div>
@@ -207,19 +213,28 @@ export function renderHTML(s, { refresh = 60 } = {}) {
        font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
        padding:env(safe-area-inset-top) 0 3rem}
   .top{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);
-       padding:.9rem 1rem;z-index:2}
-  .top h1{margin:0;font-size:1rem;letter-spacing:.09em;color:var(--dim);font-weight:600}
-  .tot{font-size:2.1rem;font-weight:700;letter-spacing:-.02em;margin-top:.1rem}
-  .as{font-size:.8rem;color:var(--dim)}
+       padding:.7rem 1rem .9rem;z-index:2}
+  .nav{display:flex;align-items:center;gap:.5rem;margin-bottom:.5rem}
+  .nav button{background:var(--card);color:var(--fg);border:1px solid var(--line);
+       border-radius:10px;font-size:1.2rem;line-height:1;padding:.5rem .8rem;cursor:pointer}
+  .nav button:active{background:var(--line)}
+  .datebtn{flex:1;position:relative;display:flex;align-items:center;justify-content:center;
+       background:var(--card);border:1px solid var(--line);border-radius:10px;
+       padding:.55rem .6rem;font-weight:600;font-size:.95rem}
+  .datebtn input{position:absolute;inset:0;opacity:0;width:100%;height:100%;border:0}
+  .top h1{margin:0;font-size:.72rem;letter-spacing:.12em;color:var(--dim);font-weight:600}
+  .tot{font-size:2rem;font-weight:700;letter-spacing:-.02em;margin-top:.05rem}
+  .as{font-size:.78rem;color:var(--dim)}
   main{padding:1rem;display:grid;gap:.85rem}
   .t{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:.9rem 1rem}
   .t.open{border-color:var(--warn)}
   .t header{display:flex;justify-content:space-between;align-items:baseline;gap:1rem}
-  .t h2{margin:0;font-size:1.5rem;letter-spacing:.02em}
-  .amt{font-size:1.5rem;font-weight:700;color:var(--accent)}
-  .meta{color:var(--dim);font-size:.82rem;margin:.3rem 0 .6rem}
+  .t h2{margin:0;font-size:1.65rem;letter-spacing:.02em}
+  .amt{font-size:1.65rem;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
+  .srv{margin:.35rem 0 .1rem;font-size:1rem;font-weight:600;color:var(--fg)}
+  .meta{color:var(--dim);font-size:.8rem;margin-bottom:.55rem}
   .badge{background:var(--warn);color:#000;border-radius:5px;padding:.05rem .4rem;
-         font-size:.68rem;font-weight:700;margin-left:.35rem}
+         font-size:.68rem;font-weight:700;margin-left:.35rem;vertical-align:middle}
   ul.items{list-style:none;margin:0;padding:.6rem 0 0;border-top:1px solid var(--line)}
   ul.items li{display:flex;justify-content:space-between;gap:1rem;padding:.16rem 0;font-size:.9rem}
   ul.items b{font-variant-numeric:tabular-nums;font-weight:600}
@@ -231,11 +246,65 @@ export function renderHTML(s, { refresh = 60 } = {}) {
       box-shadow:0 6px 20px rgba(0,0,0,.5)}
 </style></head><body>
 <div class="top">
-  <h1>TABLE SPEND &middot; ${esc(s.date)}</h1>
+  <div class="nav">
+    <button onclick="go(-1)" aria-label="previous night">&lsaquo;</button>
+    <label class="datebtn">${esc(label)}
+      <input type="date" value="${iso}" onchange="pick(this.value)">
+    </label>
+    <button onclick="go(1)" aria-label="next night">&rsaquo;</button>
+  </div>
+  <h1>TABLE SPEND</h1>
   <div class="tot">$${money(total)}</div>
   <div class="as">${s.rows.length} tables &middot; ${s.orderCount} orders scanned &middot; as of ${when}</div>
 </div>
-<main>${cards || '<p class="empty">No tables rung yet tonight.</p>'}</main>
+<main>${cards || '<p class="empty">No tables rung yet for this date.</p>'}</main>
 <a class="refresh" href="">Refresh</a>
+<script>
+  // Keep the access key (and any other params) when changing date.
+  function nav(d){var u=new URL(location.href);u.searchParams.set('date',d);location.href=u;}
+  function pick(v){ if(v) nav(v.replace(/-/g,'')); }
+  function go(step){
+    var d=new Date('${iso}T12:00:00Z');
+    d.setUTCDate(d.getUTCDate()+step);
+    nav(d.toISOString().slice(0,10).replace(/-/g,''));
+  }
+</script>
 </body></html>`;
+}
+
+export function venueHour(now = new Date()) {
+  return Number(new Intl.DateTimeFormat("en-US", {
+    timeZone: VENUE_TZ, hour: "2-digit", hour12: false }).format(now));
+}
+
+/**
+ * Nightly recap to Telegram after the 4am business-date roll. Uses the same
+ * aggregation as the page, so the two can never disagree.
+ */
+export async function nightlySpendSummary(env) {
+  const date = businessDate(new Date(Date.now() - 2 * 3600 * 1000));
+  const r = await env.DB.prepare(
+    "INSERT OR IGNORE INTO min_alert (business_date, checkpoint, at) " +
+    "VALUES (?, 'spend-summary', datetime('now'))").bind(date).run();
+  if ((r.meta?.changes ?? 0) === 0) return;      // already sent tonight
+
+  const s = await liveSpend(env, date);
+  if (!s.rows.length) {
+    console.log(`spend: no tables on ${date}`);
+    return;
+  }
+  const total = s.rows.reduce((a, x) => a + x.itemSales, 0);
+  const body = [`TABLE SPEND - ${date}`, ""]
+    .concat(s.rows.map((x) =>
+      `${x.table}  $${money(x.itemSales)}` +
+      (x.servers.size ? `  ${[...x.servers][0]}` : "")))
+    .concat(["", `${s.rows.length} tables   $${money(total)}`]).join("\n");
+
+  if (env.DRY_RUN === "1") {
+    console.log("[DRY RUN] would send:\n" + body);
+    return;
+  }
+  await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
+    { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: body }) });
 }
