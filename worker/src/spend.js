@@ -288,7 +288,7 @@ export function renderHTML(s, { refresh = 60 } = {}) {
   </div>
   <h1>TABLE SPEND</h1>
   <div class="tot">$${money(total)}</div>
-  <div class="as">${s.rows.length} seatings &middot; ${s.orderCount} orders scanned &middot; as of ${when}</div>
+  <div class="as">${s.rows.length} seating${s.rows.length === 1 ? "" : "s"} &middot; as of ${when}</div>
 </div>
 <main>${cards || '<p class="empty">No tables rung yet for this date.</p>'}</main>
 <a class="refresh" href="">Refresh</a>
