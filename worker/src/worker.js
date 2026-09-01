@@ -8,8 +8,8 @@
  */
 import { TABLES, BOTTLE_RC } from "./tables.js";
 import { handleDeclines, nightlyDeclineSummary } from "./declines.js";
-import { atRiskCheck, nightlyMinimumSummary, standing, formatStanding,
-         businessDate, venueHour } from "./minimums.js";
+import { nightlyMinimumSummary, venueHour } from "./minimums.js";
+import { liveSpend, renderHTML, renderText, businessDate } from "./spend.js";
 
 const VENUE_TZ = "America/Chicago";
 
@@ -157,13 +157,11 @@ export default {
     const h = venueHour();
     const jobs = [];
 
+    // Minimums live in TableList, not Toast, so minimum alerting is parked.
+    // The nightly summary still runs; it needs no minimums to be useful.
     if (h >= 5) {
-      // After the 4am business-date roll: the night is final.
       jobs.push(["declines", nightlyDeclineSummary(env)]);
       jobs.push(["min-summary", nightlyMinimumSummary(env)]);
-    } else {
-      // Mid-shift checkpoint, named by hour so each fires at most once.
-      jobs.push([`min-${h}`, atRiskCheck(env, `h${h}`)]);
     }
 
     ctx.waitUntil(Promise.allSettled(jobs.map(([, p]) => p)).then((rs) =>
@@ -180,26 +178,36 @@ export default {
       return Response.json({ ok: true, tables: Object.keys(TABLES).length,
                              dryRun: env.DRY_RUN === "1" });
     }
-    // On-demand standing, for checking from the floor. Bookmark on a phone.
-    // Token-guarded: this endpoint is public and returns revenue figures.
-    if (request.method === "GET" && url.pathname === "/mins") {
+    // Live table spend, for reading on a phone during service. Pulls fresh
+    // from Toast on every request -- roughly 2-4s, so nothing is ever stale.
+    // Token-guarded: this is a public URL that returns revenue figures.
+    if (request.method === "GET" && (url.pathname === "/tables" || url.pathname === "/mins")) {
       if (!env.MINS_TOKEN || url.searchParams.get("key") !== env.MINS_TOKEN)
         return new Response("Unauthorized", { status: 401 });
       try {
         const date = url.searchParams.get("date") || businessDate();
-        const s = await standing(env, date);
-        const body = formatStanding(s, { title: `TABLE MINIMUMS - ${date}` })
-                     ?? `No tables rung yet on ${date}.`;
+        const s = await liveSpend(env, date);
+
         if (url.searchParams.get("push") === "1") {
           ctx.waitUntil(fetch(
             `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
             { method: "POST", headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: body }) }));
+              body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID,
+                                     text: renderText(s) }) }));
         }
-        return new Response(body, {
-          headers: { "Content-Type": "text/plain; charset=utf-8" } });
+        if (url.searchParams.get("format") === "json")
+          return Response.json({ ...s, rows: s.rows.map((r) =>
+            ({ ...r, servers: [...r.servers], items: Object.fromEntries(r.items) })) });
+        if (url.searchParams.get("format") === "text")
+          return new Response(renderText(s),
+            { headers: { "Content-Type": "text/plain; charset=utf-8" } });
+
+        const refresh = Number(url.searchParams.get("refresh") || 60);
+        return new Response(renderHTML(s, { refresh }), {
+          headers: { "Content-Type": "text/html; charset=utf-8",
+                     "Cache-Control": "no-store" } });
       } catch (e) {
-        console.error("/mins:", e.stack);
+        console.error("/tables:", e.stack);
         return new Response(`error: ${e.message}`, { status: 500 });
       }
     }

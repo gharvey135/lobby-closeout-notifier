@@ -44,3 +44,10 @@ CREATE TABLE IF NOT EXISTS toast_token (
   token      TEXT,
   expires_at INTEGER
 );
+
+-- Generic lookup cache (employees, etc). Config data changes rarely.
+CREATE TABLE IF NOT EXISTS lookup_cache (
+  name    TEXT PRIMARY KEY,
+  payload TEXT,
+  at      TEXT
+);

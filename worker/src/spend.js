@@ -1,0 +1,241 @@
+/**
+ * Live table spend — what every bottle table has spent tonight, on a phone.
+ *
+ * Pulls the whole business date from /orders/v2/ordersBulk on each request and
+ * recomputes from scratch. A full re-pull takes ~2-4s and is self-healing: a
+ * voided payment or a reopened check can never leave a stale total behind.
+ *
+ * The table lives on the ORDER, the money lives on the CHECK, and the items
+ * live on the check's SELECTIONS. That layering is why none of this appears on
+ * Toast's Shift Review screen.
+ */
+import { TABLES } from "./tables.js";
+
+const VENUE_TZ = "America/Chicago";
+
+// Products only: pre-tax, pre-surcharge, pre-service-charge. Verified against
+// every check on 20260829 -- Toast's check.amount is NOT this, it is item
+// sales plus the Credit Card Surcharge. A card surcharge is not something the
+// party ordered, so it does not count as their spend.
+const VALID_PAYMENT = new Set(["CAPTURED", "CLOSED", "PAID", "AUTHORIZED"]);
+
+const money = (n) =>
+  (n ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function businessDate(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: VENUE_TZ, year: "numeric", month: "2-digit",
+    day: "2-digit", hour: "2-digit", hour12: false,
+  }).formatToParts(now);
+  const g = (t) => parts.find((p) => p.type === t).value;
+  const d = new Date(`${g("year")}-${g("month")}-${g("day")}T12:00:00Z`);
+  if (Number(g("hour")) < 4) d.setUTCDate(d.getUTCDate() - 1);  // rolls at 4am
+  return d.toISOString().slice(0, 10).replace(/-/g, "");
+}
+
+async function toastToken(env) {
+  const row = await env.DB.prepare(
+    "SELECT token, expires_at FROM toast_token WHERE id = 1").first();
+  const now = Math.floor(Date.now() / 1000);
+  if (row && row.expires_at - 300 > now) return row.token;
+
+  const r = await fetch(`${env.TOAST_HOST}/authentication/v1/authentication/login`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ clientId: env.TOAST_CLIENT_ID,
+                           clientSecret: env.TOAST_CLIENT_SECRET,
+                           userAccessType: "TOAST_MACHINE_CLIENT" }),
+  });
+  if (!r.ok) throw new Error(`toast auth ${r.status}`);
+  const t = (await r.json()).token;
+  await env.DB.prepare(
+    "INSERT INTO toast_token (id, token, expires_at) VALUES (1, ?, ?) " +
+    "ON CONFLICT(id) DO UPDATE SET token=excluded.token, expires_at=excluded.expires_at")
+    .bind(t.accessToken, now + Number(t.expiresIn ?? 86400)).run();
+  return t.accessToken;
+}
+
+/** Employee GUID -> name. Cached in D1; staff change rarely. */
+async function servers(env) {
+  const row = await env.DB.prepare(
+    "SELECT payload, at FROM lookup_cache WHERE name='employees'").first();
+  if (row && Date.now() - Number(row.at) < 86400_000) return JSON.parse(row.payload);
+
+  const token = await toastToken(env);
+  const r = await fetch(`${env.TOAST_HOST}/labor/v1/employees`, {
+    headers: { Authorization: `Bearer ${token}`,
+               "Toast-Restaurant-External-ID": env.TOAST_RESTAURANT_GUID } });
+  if (!r.ok) return {};
+  const map = {};
+  for (const e of await r.json()) {
+    const n = `${(e.chosenName || e.firstName || "").trim()} ${(e.lastName || "").trim()}`.trim();
+    if (n) map[e.guid] = n;
+  }
+  await env.DB.prepare(
+    "INSERT INTO lookup_cache (name, payload, at) VALUES ('employees', ?, ?) " +
+    "ON CONFLICT(name) DO UPDATE SET payload=excluded.payload, at=excluded.at")
+    .bind(JSON.stringify(map), String(Date.now())).run();
+  return map;
+}
+
+async function fetchOrders(env, date) {
+  const token = await toastToken(env);
+  const out = [];
+  for (let page = 1; page <= 60; page++) {
+    const r = await fetch(
+      `${env.TOAST_HOST}/orders/v2/ordersBulk?businessDate=${date}&page=${page}&pageSize=100`,
+      { headers: { Authorization: `Bearer ${token}`,
+                   "Toast-Restaurant-External-ID": env.TOAST_RESTAURANT_GUID } });
+    if (!r.ok) throw new Error(`ordersBulk ${r.status}`);
+    const batch = await r.json();
+    out.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return out;
+}
+
+/** Group by table. A table spans many orders; a check never spans tables. */
+export function aggregate(orders, staff = {}) {
+  const rows = new Map();
+  for (const o of orders) {
+    if (o.voided || o.deleted) continue;
+    const table = TABLES[o.table?.guid];
+    if (!table) continue;
+
+    const checks = (o.checks ?? []).filter((c) => !c.voided && !c.deleted);
+    if (!checks.length) continue;
+
+    if (!rows.has(table))
+      rows.set(table, { table, itemSales: 0, surcharge: 0, subtotal: 0,
+                        serviceCharge: 0, tax: 0, tips: 0, paid: 0, guests: 0,
+                        checks: [], open: 0, servers: new Set(), items: new Map(),
+                        lastAt: 0 });
+    const r = rows.get(table);
+    r.guests += o.numberOfGuests ?? 0;
+    const nm = staff[o.server?.guid];
+    if (nm) r.servers.add(nm);
+
+    for (const c of checks) {
+      r.checks.push(String(c.displayNumber));
+      if (c.paymentStatus === "OPEN") r.open++;
+      r.subtotal += c.amount ?? 0;
+      r.tax += c.taxAmount ?? 0;
+      const t = Date.parse(c.modifiedDate ?? c.openedDate ?? 0);
+      if (t > r.lastAt) r.lastAt = t;
+
+      for (const s of c.selections ?? []) {
+        if (s.voided || s.deleted) continue;
+        r.itemSales += s.price ?? 0;
+        const k = s.displayName ?? "(unnamed)";
+        const cur = r.items.get(k) ?? { qty: 0, amount: 0 };
+        cur.qty += s.quantity ?? 0;
+        cur.amount += s.price ?? 0;
+        r.items.set(k, cur);
+      }
+      for (const sc of c.appliedServiceCharges ?? []) {
+        if (sc.gratuity) r.serviceCharge += sc.chargeAmount ?? 0;
+        else r.surcharge += sc.chargeAmount ?? 0;   // already inside c.amount
+      }
+      for (const p of c.payments ?? []) {
+        if (!VALID_PAYMENT.has(p.paymentStatus)) continue;
+        r.tips += p.tipAmount ?? 0;
+        r.paid += p.amount ?? 0;
+      }
+    }
+  }
+  return [...rows.values()].sort((a, b) =>
+    a.table.localeCompare(b.table, "en", { numeric: true }));
+}
+
+export async function liveSpend(env, date = businessDate()) {
+  const staff = await servers(env);
+  const orders = await fetchOrders(env, date);
+  return { date, rows: aggregate(orders, staff), orderCount: orders.length };
+}
+
+const esc = (s) => String(s).replace(/[&<>"]/g,
+  (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/** Plain text, for Telegram. */
+export function renderText(s) {
+  const when = new Intl.DateTimeFormat("en-US", {
+    timeZone: VENUE_TZ, hour: "numeric", minute: "2-digit" }).format(new Date());
+  if (!s.rows.length) return `TABLE SPEND - ${when}\nNo tables rung yet.`;
+  const lines = [`TABLE SPEND - ${when}`];
+  for (const r of s.rows) {
+    lines.push(`${r.table}  $${money(r.itemSales)}` +
+               (r.open ? "  (open)" : "") +
+               (r.servers.size ? `  ${[...r.servers][0]}` : ""));
+  }
+  lines.push(`\nTotal $${money(s.rows.reduce((a, r) => a + r.itemSales, 0))}`);
+  return lines.join("\n");
+}
+
+/** Mobile page. Dark by default - this gets read in a dark room. */
+export function renderHTML(s, { refresh = 60 } = {}) {
+  const when = new Intl.DateTimeFormat("en-US", {
+    timeZone: VENUE_TZ, hour: "numeric", minute: "2-digit", second: "2-digit",
+  }).format(new Date());
+  const total = s.rows.reduce((a, r) => a + r.itemSales, 0);
+
+  const cards = s.rows.map((r) => {
+    const items = [...r.items.entries()]
+      .sort((a, b) => b[1].amount - a[1].amount)
+      .map(([n, v]) => `<li><span>${v.qty % 1 ? v.qty : v.qty.toFixed(0)}&times; ${esc(n)}</span>` +
+                       `<b>$${money(v.amount)}</b></li>`).join("");
+    return `<article class="t${r.open ? " open" : ""}">
+      <header><h2>${esc(r.table)}</h2><div class="amt">$${money(r.itemSales)}</div></header>
+      <div class="meta">${esc([...r.servers].join(", ") || "no server")}
+        &middot; ${r.guests} guests &middot; check ${esc(r.checks.join(", "))}
+        ${r.open ? '<span class="badge">OPEN</span>' : ""}</div>
+      <ul class="items">${items || "<li><span>nothing rung</span></li>"}</ul>
+      <div class="sub">tax $${money(r.tax)} &middot; svc $${money(r.serviceCharge)}
+        &middot; tips $${money(r.tips)} &middot; collected $${money(r.paid + r.tips)}</div>
+    </article>`;
+  }).join("");
+
+  return `<!doctype html><html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta http-equiv="refresh" content="${refresh}">
+<title>Table Spend</title>
+<style>
+  :root{color-scheme:dark;--bg:#0b0d10;--card:#161a20;--line:#252b34;
+        --fg:#f2f5f8;--dim:#9aa5b1;--accent:#4ade80;--warn:#fbbf24}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+       padding:env(safe-area-inset-top) 0 3rem}
+  .top{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);
+       padding:.9rem 1rem;z-index:2}
+  .top h1{margin:0;font-size:1rem;letter-spacing:.09em;color:var(--dim);font-weight:600}
+  .tot{font-size:2.1rem;font-weight:700;letter-spacing:-.02em;margin-top:.1rem}
+  .as{font-size:.8rem;color:var(--dim)}
+  main{padding:1rem;display:grid;gap:.85rem}
+  .t{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:.9rem 1rem}
+  .t.open{border-color:var(--warn)}
+  .t header{display:flex;justify-content:space-between;align-items:baseline;gap:1rem}
+  .t h2{margin:0;font-size:1.5rem;letter-spacing:.02em}
+  .amt{font-size:1.5rem;font-weight:700;color:var(--accent)}
+  .meta{color:var(--dim);font-size:.82rem;margin:.3rem 0 .6rem}
+  .badge{background:var(--warn);color:#000;border-radius:5px;padding:.05rem .4rem;
+         font-size:.68rem;font-weight:700;margin-left:.35rem}
+  ul.items{list-style:none;margin:0;padding:.6rem 0 0;border-top:1px solid var(--line)}
+  ul.items li{display:flex;justify-content:space-between;gap:1rem;padding:.16rem 0;font-size:.9rem}
+  ul.items b{font-variant-numeric:tabular-nums;font-weight:600}
+  .sub{margin-top:.6rem;padding-top:.5rem;border-top:1px solid var(--line);
+       color:var(--dim);font-size:.75rem}
+  .empty{color:var(--dim);text-align:center;padding:3rem 1rem}
+  a.refresh{position:fixed;right:1rem;bottom:1rem;background:var(--accent);color:#04170c;
+      text-decoration:none;font-weight:700;padding:.8rem 1.15rem;border-radius:999px;
+      box-shadow:0 6px 20px rgba(0,0,0,.5)}
+</style></head><body>
+<div class="top">
+  <h1>TABLE SPEND &middot; ${esc(s.date)}</h1>
+  <div class="tot">$${money(total)}</div>
+  <div class="as">${s.rows.length} tables &middot; ${s.orderCount} orders scanned &middot; as of ${when}</div>
+</div>
+<main>${cards || '<p class="empty">No tables rung yet tonight.</p>'}</main>
+<a class="refresh" href="">Refresh</a>
+</body></html>`;
+}
