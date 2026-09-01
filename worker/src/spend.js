@@ -77,6 +77,32 @@ async function servers(env) {
   return map;
 }
 
+/**
+ * Who worked as a Server that night with no sales of their own. That is the
+ * float's signature: clocked into the server job, but every dollar they touch
+ * belongs to somebody else's table.
+ */
+async function floats(env, date) {
+  const token = await toastToken(env);
+  const head = { Authorization: `Bearer ${token}`,
+                 "Toast-Restaurant-External-ID": env.TOAST_RESTAURANT_GUID };
+  const [jr, tr] = await Promise.all([
+    fetch(`${env.TOAST_HOST}/labor/v1/jobs`, { headers: head }),
+    fetch(`${env.TOAST_HOST}/labor/v1/timeEntries?businessDate=${date}`, { headers: head }),
+  ]);
+  if (!jr.ok || !tr.ok) return new Set();
+  const serverJobs = new Set((await jr.json())
+    .filter((j) => /server/i.test(j.title ?? "")).map((j) => j.guid));
+  const out = new Set();
+  for (const t of await tr.json()) {
+    if (t.deleted) continue;
+    if (!serverJobs.has(t.jobReference?.guid)) continue;
+    const sales = (t.nonCashSales ?? 0) + (t.cashSales ?? 0);
+    if (sales === 0 && t.employeeReference?.guid) out.add(t.employeeReference.guid);
+  }
+  return out;
+}
+
 async function fetchOrders(env, date) {
   const token = await toastToken(env);
   const out = [];
@@ -114,8 +140,10 @@ export function aggregate(orders, staff = {}) {
                 paid: 0, checks: [], open: 0, servers: new Set(),
                 items: new Map(), firstRing: null, closedAt: null,
                 openedAt: Date.parse(o.openedDate ?? 0) || null };
+    r.serverGuid = o.server?.guid ?? null;
     const nm = staff[o.server?.guid];
     if (nm) r.servers.add(nm);
+    r.assisted = new Set();      // anyone else Toast recorded on this seating
 
     let allClosed = true, lastClose = 0;
     for (const c of checks) {
@@ -142,10 +170,18 @@ export function aggregate(orders, staff = {}) {
         if (sc.gratuity) r.serviceCharge += sc.chargeAmount ?? 0;
         else r.surcharge += sc.chargeAmount ?? 0;   // already inside c.amount
       }
+      // Toast records who opened the check and who took each payment. When
+      // that is not the assigned server, someone else worked the table --
+      // usually the float. Individual ITEMS carry no employee reference, so
+      // this is who touched the tab, not who rang a specific bottle.
+      const ob = c.openedBy?.guid;
+      if (ob && ob !== r.serverGuid && staff[ob]) r.assisted.add(staff[ob]);
       for (const p of c.payments ?? []) {
         if (!VALID_PAYMENT.has(p.paymentStatus)) continue;
         r.tips += p.tipAmount ?? 0;
         r.paid += p.amount ?? 0;
+        const pg = p.server?.guid;
+        if (pg && pg !== r.serverGuid && staff[pg]) r.assisted.add(staff[pg]);
       }
     }
     if (!r.firstRing) r.firstRing = r.openedAt;
@@ -171,8 +207,15 @@ export function aggregate(orders, staff = {}) {
 
 export async function liveSpend(env, date = businessDate()) {
   const staff = await servers(env);
-  const orders = await fetchOrders(env, date);
-  return { date, rows: aggregate(orders, staff), orderCount: orders.length };
+  const [orders, floatGuids] = await Promise.all([
+    fetchOrders(env, date),
+    floats(env, date).catch(() => new Set()),   // labor data is a nicety
+  ]);
+  const floatNames = new Set([...floatGuids].map((g) => staff[g]).filter(Boolean));
+  const rows = aggregate(orders, staff);
+  for (const r of rows)
+    r.assistedFloat = [...(r.assisted ?? [])].some((n) => floatNames.has(n));
+  return { date, rows, orderCount: orders.length, floats: [...floatNames] };
 }
 
 const hhmm = (ms) => ms ? new Intl.DateTimeFormat("en-US", {
@@ -191,7 +234,8 @@ export function renderText(s) {
     lines.push(`${r.table}${r.seatingCount > 1 ? ` (${r.seating}/${r.seatingCount})` : ""}` +
                `  $${money(r.itemSales)}  ${hhmm(r.firstRing)}-` +
                `${r.closedAt ? hhmm(r.closedAt) : "open"}` +
-               (r.servers.size ? `  ${[...r.servers][0]}` : ""));
+               (r.servers.size ? `  ${[...r.servers][0]}` : "") +
+               (r.assisted?.size ? ` + ${[...r.assisted].join(", ")}` : ""));
   }
   lines.push(`\nTotal $${money(s.rows.reduce((a, r) => a + r.itemSales, 0))}`);
   return lines.join("\n");
@@ -220,7 +264,9 @@ export function renderHTML(s, { refresh = 60 } = {}) {
       <header><h2>${esc(r.table)}${r.seatingCount > 1
         ? `<span class="seat">seating ${r.seating} of ${r.seatingCount}</span>` : ""}</h2>
         <div class="amt">$${money(r.itemSales)}</div></header>
-      <div class="srv">${esc([...r.servers].join(", ") || "no server")}
+      <div class="srv">${esc([...r.servers].join(", ") || "no server")}${
+        r.assisted?.size ? `<span class="asst">+ ${esc([...r.assisted].join(", "))}${
+          r.assistedFloat ? " (float)" : ""}</span>` : ""}
         ${r.open ? '<span class="badge">OPEN</span>' : ""}</div>
       <div class="meta">${span} &middot; check ${esc(r.checks.join(", "))}</div>
       <ul class="items">${items || "<li><span>nothing rung</span></li>"}</ul>
@@ -265,6 +311,7 @@ export function renderHTML(s, { refresh = 60 } = {}) {
         background:var(--dim);border-radius:5px;padding:.1rem .4rem}
   .amt{font-size:1.65rem;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
   .srv{margin:.35rem 0 .1rem;font-size:1rem;font-weight:600;color:var(--fg)}
+  .asst{margin-left:.45rem;font-weight:600;font-size:.85rem;color:var(--accent)}
   .meta{color:var(--dim);font-size:.8rem;margin-bottom:.55rem}
   .badge{background:var(--warn);color:#000;border-radius:5px;padding:.05rem .4rem;
          font-size:.68rem;font-weight:700;margin-left:.35rem;vertical-align:middle}
