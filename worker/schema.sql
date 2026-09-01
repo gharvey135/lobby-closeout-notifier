@@ -5,3 +5,42 @@ CREATE TABLE IF NOT EXISTS notified (
   order_guid TEXT PRIMARY KEY,
   at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS decline (
+  payment_guid  TEXT PRIMARY KEY,
+  order_guid    TEXT,
+  business_date TEXT,
+  place         TEXT,
+  is_table      INTEGER,
+  amount        REAL,
+  card          TEXT,
+  last4         TEXT,
+  tab_name      TEXT,
+  status        TEXT,
+  at            TEXT
+);
+CREATE INDEX IF NOT EXISTS decline_by_order ON decline(order_guid);
+CREATE INDEX IF NOT EXISTS decline_by_date  ON decline(business_date);
+
+-- Table minimums, set from Telegram or wrangler. Kept here rather than in a
+-- CSV so they can be changed from a phone during service.
+CREATE TABLE IF NOT EXISTS table_minimum (
+  table_name TEXT PRIMARY KEY,
+  minimum    REAL NOT NULL,
+  updated_at TEXT
+);
+
+-- One alert per checkpoint per night.
+CREATE TABLE IF NOT EXISTS min_alert (
+  business_date TEXT,
+  checkpoint    TEXT,
+  at            TEXT,
+  PRIMARY KEY (business_date, checkpoint)
+);
+
+-- Cached Toast bearer token; the login endpoint is rate-limited.
+CREATE TABLE IF NOT EXISTS toast_token (
+  id         INTEGER PRIMARY KEY,
+  token      TEXT,
+  expires_at INTEGER
+);

@@ -29,6 +29,10 @@ p.add_argument("--open", action="store_true", help="leave the check OPEN")
 p.add_argument("--bar", action="store_true", help="send a non-bottle order")
 p.add_argument("--split", action="store_true", help="two checks on the order")
 p.add_argument("--reuse-order", default=None, help="reuse an order GUID (dedupe test)")
+p.add_argument("--decline", type=float, default=None,
+               help="add a DENIED payment of this amount")
+p.add_argument("--card", default="VISA", help="card brand for the declined payment")
+p.add_argument("--last4", default="4242", help="last4 for the declined payment")
 a = p.parse_args()
 
 mapping = json.load(open(os.path.join(HERE, "table_mapping.json")))
@@ -45,8 +49,20 @@ else:
     rc = {"guid": mapping["bottleServiceRevenueCenterGuid"],
           "entityType": "RevenueCenter"}
 
-status = "OPEN" if a.open else "CLOSED"
+status = "OPEN" if (a.open or a.decline is not None) else "CLOSED"
 now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000+0000")
+
+
+def payment(amount, tip, status="CAPTURED", card=None, last4=None):
+    p_ = {
+        "guid": str(uuid.uuid4()), "entityType": "OrderPayment",
+        "amount": amount, "tipAmount": tip, "type": "CREDIT",
+        "paymentStatus": status, "last4Digits": last4 or "4242",
+        "paidDate": None if a.open else now,
+    }
+    if card:
+        p_["cardType"] = card
+    return p_
 
 
 def check(num, amount, tip, tab):
@@ -57,12 +73,9 @@ def check(num, amount, tip, tab):
         "openedDate": now, "closedDate": None if a.open else now,
         "paidDate": None if a.open else now,
         "appliedDiscounts": [], "appliedServiceCharges": [], "selections": [],
-        "payments": [{
-            "guid": str(uuid.uuid4()), "entityType": "OrderPayment",
-            "amount": amount, "tipAmount": tip, "type": "CREDIT",
-            "paymentStatus": "CAPTURED", "last4Digits": "4242",
-            "paidDate": None if a.open else now,
-        }],
+        "payments": ([payment(a.decline, 0.0, "DENIED", a.card, a.last4)]
+                     if a.decline is not None
+                     else [payment(amount, tip, "CAPTURED", "VISA", "4242")]),
     }
 
 
@@ -112,5 +125,7 @@ req = urllib.request.Request(URL, data=body, method="POST", headers={
 })
 with urllib.request.urlopen(req, timeout=15) as r:
     label = "BAR" if a.bar else a.table
-    print(f"POST {label} status={status} split={a.split} -> HTTP {r.status}")
+    kind = f"DECLINE ${a.decline:,.2f} {a.card} {a.last4}" if a.decline is not None \
+        else f"status={status} split={a.split}"
+    print(f"POST {label} {kind} -> HTTP {r.status}")
     print(f"   order guid: {msg['details']['order']['guid']}")

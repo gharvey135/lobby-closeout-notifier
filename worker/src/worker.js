@@ -7,6 +7,9 @@
  * Port of notify_service.py. Same logic, same tests.
  */
 import { TABLES, BOTTLE_RC } from "./tables.js";
+import { handleDeclines, nightlyDeclineSummary } from "./declines.js";
+import { atRiskCheck, nightlyMinimumSummary, standing, formatStanding,
+         businessDate, venueHour } from "./minimums.js";
 
 const VENUE_TZ = "America/Chicago";
 
@@ -80,6 +83,19 @@ async function handle(msg, env) {
   const order = msg?.details?.order ?? {};
   if (order.voided || order.deleted) return;
 
+  // Two independent concerns off one webhook feed. A failure in either must
+  // not stop the other, so they settle separately.
+  const r = await Promise.allSettled([
+    handleCloseout(order, env),
+    handleDeclines(order, env),
+  ]);
+  r.forEach((x, i) => {
+    if (x.status === "rejected")
+      console.error(i === 0 ? "closeout:" : "declines:", x.reason?.stack ?? x.reason);
+  });
+}
+
+async function handleCloseout(order, env) {
   const table = TABLES[order.table?.guid];
   if (!table) return;                          // bar, patio, dance, anything else
 
@@ -135,6 +151,28 @@ async function handle(msg, env) {
 
 // ----------------------------------------------------------------- entry
 export default {
+  async scheduled(event, env, ctx) {
+    // One scheduled handler, several crons. Dispatch on venue-local hour so
+    // the schedule stays readable and DST is handled for us.
+    const h = venueHour();
+    const jobs = [];
+
+    if (h >= 5) {
+      // After the 4am business-date roll: the night is final.
+      jobs.push(["declines", nightlyDeclineSummary(env)]);
+      jobs.push(["min-summary", nightlyMinimumSummary(env)]);
+    } else {
+      // Mid-shift checkpoint, named by hour so each fires at most once.
+      jobs.push([`min-${h}`, atRiskCheck(env, `h${h}`)]);
+    }
+
+    ctx.waitUntil(Promise.allSettled(jobs.map(([, p]) => p)).then((rs) =>
+      rs.forEach((r, i) => {
+        if (r.status === "rejected")
+          console.error(`${jobs[i][0]}:`, r.reason?.stack ?? r.reason);
+      })));
+  },
+
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
@@ -142,6 +180,30 @@ export default {
       return Response.json({ ok: true, tables: Object.keys(TABLES).length,
                              dryRun: env.DRY_RUN === "1" });
     }
+    // On-demand standing, for checking from the floor. Bookmark on a phone.
+    // Token-guarded: this endpoint is public and returns revenue figures.
+    if (request.method === "GET" && url.pathname === "/mins") {
+      if (!env.MINS_TOKEN || url.searchParams.get("key") !== env.MINS_TOKEN)
+        return new Response("Unauthorized", { status: 401 });
+      try {
+        const date = url.searchParams.get("date") || businessDate();
+        const s = await standing(env, date);
+        const body = formatStanding(s, { title: `TABLE MINIMUMS - ${date}` })
+                     ?? `No tables rung yet on ${date}.`;
+        if (url.searchParams.get("push") === "1") {
+          ctx.waitUntil(fetch(
+            `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
+            { method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: body }) }));
+        }
+        return new Response(body, {
+          headers: { "Content-Type": "text/plain; charset=utf-8" } });
+      } catch (e) {
+        console.error("/mins:", e.stack);
+        return new Response(`error: ${e.message}`, { status: 500 });
+      }
+    }
+
     if (request.method !== "POST") return new Response("Not found", { status: 404 });
 
     const raw = await request.text();
