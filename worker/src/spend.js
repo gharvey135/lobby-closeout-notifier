@@ -93,9 +93,14 @@ async function fetchOrders(env, date) {
   return out;
 }
 
-/** Group by table. A table spans many orders; a check never spans tables. */
+/**
+ * One row per SEATING, not per table. A table that closes out and is resold
+ * later the same night is two different parties with two different tabs, and
+ * merging them would misreport both. Toast opens a new order for each seating,
+ * so an order is the seating; its checks are that party's tabs.
+ */
 export function aggregate(orders, staff = {}) {
-  const rows = new Map();
+  const seatings = [];
   for (const o of orders) {
     if (o.voided || o.deleted) continue;
     const table = TABLES[o.table?.guid];
@@ -104,27 +109,29 @@ export function aggregate(orders, staff = {}) {
     const checks = (o.checks ?? []).filter((c) => !c.voided && !c.deleted);
     if (!checks.length) continue;
 
-    if (!rows.has(table))
-      rows.set(table, { table, itemSales: 0, surcharge: 0, subtotal: 0,
-                        serviceCharge: 0, tax: 0, tips: 0, paid: 0, guests: 0,
-                        checks: [], open: 0, servers: new Set(), items: new Map(),
-                        lastAt: 0 });
-    const r = rows.get(table);
-    r.guests += o.numberOfGuests ?? 0;
+    const r = { table, order: String(o.displayNumber ?? ""), itemSales: 0,
+                surcharge: 0, subtotal: 0, serviceCharge: 0, tax: 0, tips: 0,
+                paid: 0, checks: [], open: 0, servers: new Set(),
+                items: new Map(), firstRing: null, closedAt: null,
+                openedAt: Date.parse(o.openedDate ?? 0) || null };
     const nm = staff[o.server?.guid];
     if (nm) r.servers.add(nm);
 
+    let allClosed = true, lastClose = 0;
     for (const c of checks) {
       r.checks.push(String(c.displayNumber));
-      if (c.paymentStatus === "OPEN") r.open++;
+      if (c.paymentStatus === "OPEN") { r.open++; allClosed = false; }
       r.subtotal += c.amount ?? 0;
       r.tax += c.taxAmount ?? 0;
-      const t = Date.parse(c.modifiedDate ?? c.openedDate ?? 0);
-      if (t > r.lastAt) r.lastAt = t;
+
+      const cc = Date.parse(c.closedDate ?? 0);
+      if (cc) lastClose = Math.max(lastClose, cc); else allClosed = false;
 
       for (const s of c.selections ?? []) {
         if (s.voided || s.deleted) continue;
         r.itemSales += s.price ?? 0;
+        const t = Date.parse(s.createdDate ?? 0);
+        if (t && (!r.firstRing || t < r.firstRing)) r.firstRing = t;
         const k = s.displayName ?? "(unnamed)";
         const cur = r.items.get(k) ?? { qty: 0, amount: 0 };
         cur.qty += s.quantity ?? 0;
@@ -141,9 +148,25 @@ export function aggregate(orders, staff = {}) {
         r.paid += p.amount ?? 0;
       }
     }
+    if (!r.firstRing) r.firstRing = r.openedAt;
+    r.closedAt = allClosed && lastClose ? lastClose : null;
+    seatings.push(r);
   }
-  return [...rows.values()].sort((a, b) =>
-    a.table.localeCompare(b.table, "en", { numeric: true }));
+
+  // Number the seatings on any table that turned over, so a second party is
+  // never mistaken for the first.
+  const counts = new Map();
+  for (const r of seatings) counts.set(r.table, (counts.get(r.table) ?? 0) + 1);
+  const seen = new Map();
+  seatings.sort((a, b) => a.table.localeCompare(b.table, "en", { numeric: true })
+                          || (a.openedAt ?? 0) - (b.openedAt ?? 0));
+  for (const r of seatings) {
+    r.seatingCount = counts.get(r.table);
+    const i = (seen.get(r.table) ?? 0) + 1;
+    seen.set(r.table, i);
+    r.seating = i;
+  }
+  return seatings;
 }
 
 export async function liveSpend(env, date = businessDate()) {
@@ -151,6 +174,9 @@ export async function liveSpend(env, date = businessDate()) {
   const orders = await fetchOrders(env, date);
   return { date, rows: aggregate(orders, staff), orderCount: orders.length };
 }
+
+const hhmm = (ms) => ms ? new Intl.DateTimeFormat("en-US", {
+  timeZone: VENUE_TZ, hour: "numeric", minute: "2-digit" }).format(new Date(ms)) : "-";
 
 const esc = (s) => String(s).replace(/[&<>"]/g,
   (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -162,8 +188,9 @@ export function renderText(s) {
   if (!s.rows.length) return `TABLE SPEND - ${when}\nNo tables rung yet.`;
   const lines = [`TABLE SPEND - ${when}`];
   for (const r of s.rows) {
-    lines.push(`${r.table}  $${money(r.itemSales)}` +
-               (r.open ? "  (open)" : "") +
+    lines.push(`${r.table}${r.seatingCount > 1 ? ` (${r.seating}/${r.seatingCount})` : ""}` +
+               `  $${money(r.itemSales)}  ${hhmm(r.firstRing)}-` +
+               `${r.closedAt ? hhmm(r.closedAt) : "open"}` +
                (r.servers.size ? `  ${[...r.servers][0]}` : ""));
   }
   lines.push(`\nTotal $${money(s.rows.reduce((a, r) => a + r.itemSales, 0))}`);
@@ -188,11 +215,14 @@ export function renderHTML(s, { refresh = 60 } = {}) {
       .sort((a, b) => b[1].amount - a[1].amount)
       .map(([n, v]) => `<li><span>${v.qty % 1 ? v.qty : v.qty.toFixed(0)}&times; ${esc(n)}</span>` +
                        `<b>$${money(v.amount)}</b></li>`).join("");
+    const span = `${hhmm(r.firstRing)} \u2013 ${r.closedAt ? hhmm(r.closedAt) : "open"}`;
     return `<article class="t${r.open ? " open" : ""}">
-      <header><h2>${esc(r.table)}</h2><div class="amt">$${money(r.itemSales)}</div></header>
+      <header><h2>${esc(r.table)}${r.seatingCount > 1
+        ? `<span class="seat">seating ${r.seating} of ${r.seatingCount}</span>` : ""}</h2>
+        <div class="amt">$${money(r.itemSales)}</div></header>
       <div class="srv">${esc([...r.servers].join(", ") || "no server")}
         ${r.open ? '<span class="badge">OPEN</span>' : ""}</div>
-      <div class="meta">${r.guests} guests &middot; check ${esc(r.checks.join(", "))}</div>
+      <div class="meta">${span} &middot; check ${esc(r.checks.join(", "))}</div>
       <ul class="items">${items || "<li><span>nothing rung</span></li>"}</ul>
       <div class="sub">tax $${money(r.tax)} &middot; svc $${money(r.serviceCharge)}
         &middot; tips $${money(r.tips)} &middot; collected $${money(r.paid + r.tips)}</div>
@@ -229,7 +259,10 @@ export function renderHTML(s, { refresh = 60 } = {}) {
   .t{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:.9rem 1rem}
   .t.open{border-color:var(--warn)}
   .t header{display:flex;justify-content:space-between;align-items:baseline;gap:1rem}
-  .t h2{margin:0;font-size:1.65rem;letter-spacing:.02em}
+  .t h2{margin:0;font-size:1.65rem;letter-spacing:.02em;display:flex;
+        align-items:baseline;gap:.5rem;flex-wrap:wrap}
+  .seat{font-size:.7rem;font-weight:700;letter-spacing:.04em;color:#000;
+        background:var(--dim);border-radius:5px;padding:.1rem .4rem}
   .amt{font-size:1.65rem;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
   .srv{margin:.35rem 0 .1rem;font-size:1rem;font-weight:600;color:var(--fg)}
   .meta{color:var(--dim);font-size:.8rem;margin-bottom:.55rem}
@@ -255,7 +288,7 @@ export function renderHTML(s, { refresh = 60 } = {}) {
   </div>
   <h1>TABLE SPEND</h1>
   <div class="tot">$${money(total)}</div>
-  <div class="as">${s.rows.length} tables &middot; ${s.orderCount} orders scanned &middot; as of ${when}</div>
+  <div class="as">${s.rows.length} seatings &middot; ${s.orderCount} orders scanned &middot; as of ${when}</div>
 </div>
 <main>${cards || '<p class="empty">No tables rung yet for this date.</p>'}</main>
 <a class="refresh" href="">Refresh</a>
@@ -296,9 +329,11 @@ export async function nightlySpendSummary(env) {
   const total = s.rows.reduce((a, x) => a + x.itemSales, 0);
   const body = [`TABLE SPEND - ${date}`, ""]
     .concat(s.rows.map((x) =>
-      `${x.table}  $${money(x.itemSales)}` +
+      `${x.table}${x.seatingCount > 1 ? ` (${x.seating}/${x.seatingCount})` : ""}` +
+      `  $${money(x.itemSales)}  ${hhmm(x.firstRing)}-` +
+      `${x.closedAt ? hhmm(x.closedAt) : "open"}` +
       (x.servers.size ? `  ${[...x.servers][0]}` : "")))
-    .concat(["", `${s.rows.length} tables   $${money(total)}`]).join("\n");
+    .concat(["", `${s.rows.length} seatings   $${money(total)}`]).join("\n");
 
   if (env.DRY_RUN === "1") {
     console.log("[DRY RUN] would send:\n" + body);
