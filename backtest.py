@@ -125,14 +125,26 @@ def main():
     today = dt.date.today()
     sent, reasons = [], collections.Counter()
     leaked, total, bottle_rc_seen = [], 0, 0
+    errors = []
+
+    # Say up front which nights this actually covers. `backtest.py 4` run on a
+    # Wednesday does not reach the weekend, and the old summary reported that
+    # as a clean pass.
+    first = (today - dt.timedelta(days=DAYS - 1)).strftime("%a %Y-%m-%d")
+    print(f"Scanning {DAYS} business dates: "
+          f"{first} .. {today.strftime('%a %Y-%m-%d')}\n")
 
     for i in range(DAYS):
-        bd = (today - dt.timedelta(days=i)).strftime("%Y%m%d")
+        day = today - dt.timedelta(days=i)
+        bd = day.strftime("%Y%m%d")
         try:
             os_ = orders(token, bd)
         except Exception as e:
-            print(f"  {bd}: {e}")
+            print(f"  {day:%a %Y-%m-%d}  FAILED: {e}")
+            errors.append((bd, str(e)))
             continue
+        print(f"  {day:%a %Y-%m-%d}  {len(os_):>5} orders"
+              + ("   <- no orders on this date" if not os_ else ""))
         if not os_:
             continue
         total += len(os_)
@@ -148,6 +160,26 @@ def main():
             if rc == BOTTLE_RC:
                 bottle_rc_seen += 1
         time.sleep(0.3)
+
+    print()
+    if not total:
+        print("=" * 68)
+        print("NO ORDERS RETURNED - this run proves nothing.")
+        print("=" * 68)
+        if errors:
+            print("\nThe Toast API errored on every date:")
+            for bd, e in errors:
+                print(f"    {bd}  {e}")
+            print("\n  -> check TOAST_HOST / TOAST_CLIENT_ID / client_secret /")
+            print("     TOAST_RESTAURANT_GUID in ~/.toast-tablelist/env")
+        else:
+            print("\nThe API answered but had nothing for any of these dates.")
+            print("  -> the venue was closed on all of them (widen the window:")
+            print(f"     `python3 backtest.py {DAYS + 7}`), or the credentials")
+            print("     point at a different restaurant or the sandbox")
+            print("     environment rather than production.")
+        print("\nNothing below would be meaningful, so it is not printed.")
+        sys.exit(1)
 
     print("=" * 68)
     print(f"BACKTEST over {DAYS} days - {total} real Toast orders")
