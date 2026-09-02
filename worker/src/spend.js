@@ -122,6 +122,39 @@ async function declaredFloats(env, date) {
 const BATCH = 2;
 const RETRY_MS = [400, 1200, 3000];
 
+/**
+ * Everyone clocked into a serving job that night. The float picker needs this
+ * because early in a shift nobody has rung a table yet, so a list built from
+ * the seatings alone would be empty exactly when you want to set the float.
+ */
+async function onShift(env, date) {
+  const token = await toastToken(env);
+  const head = { Authorization: `Bearer ${token}`,
+                 "Toast-Restaurant-External-ID": env.TOAST_RESTAURANT_GUID };
+  let jobs = null;
+  const cachedJobs = await env.DB.prepare(
+    "SELECT payload, at FROM lookup_cache WHERE name='jobs'").first();
+  if (cachedJobs && Date.now() - Number(cachedJobs.at) < 86400_000) {
+    jobs = JSON.parse(cachedJobs.payload);
+  } else {
+    const jr = await fetch(`${env.TOAST_HOST}/labor/v1/jobs`, { headers: head });
+    if (!jr.ok) return [];
+    jobs = (await jr.json()).filter((j) => /server|bottle/i.test(j.title ?? ""))
+                            .map((j) => j.guid);
+    await env.DB.prepare(
+      "INSERT INTO lookup_cache (name, payload, at) VALUES ('jobs', ?, ?) " +
+      "ON CONFLICT(name) DO UPDATE SET payload=excluded.payload, at=excluded.at")
+      .bind(JSON.stringify(jobs), String(Date.now())).run();
+  }
+  const tr = await fetch(
+    `${env.TOAST_HOST}/labor/v1/timeEntries?businessDate=${date}`, { headers: head });
+  if (!tr.ok) return [];
+  const set = new Set(jobs);
+  return (await tr.json())
+    .filter((t) => !t.deleted && set.has(t.jobReference?.guid))
+    .map((t) => t.employeeReference?.guid).filter(Boolean);
+}
+
 async function fetchOrders(env, date) {
   const token = await toastToken(env);
   const head = { Authorization: `Bearer ${token}`,
@@ -306,11 +339,12 @@ export async function liveSpend(env, date = businessDate(), opts = {}) {
     if (hit) return hit;
   }
   let staff = await servers(env);
-  let orders, roles;
+  let orders, roles, working = [];
   try {
-    [orders, roles] = await Promise.all([
+    [orders, roles, working] = await Promise.all([
       fetchOrders(env, date),
       declaredFloats(env, date).catch(() => ({ floats: new Set(), never: new Set() })),
+      onShift(env, date).catch(() => []),
     ]);
   } catch (e) {
     // Toast unreachable or throttling. A slightly old number with its
@@ -339,7 +373,8 @@ export async function liveSpend(env, date = businessDate(), opts = {}) {
     r.floats = everyone.filter((n) => roles.floats.has(n) && !roles.never.has(n));
   }
   const out = { date, rows, orderCount: orders.length,
-                floats: [...roles.floats], never: [...roles.never] };
+                floats: [...roles.floats], never: [...roles.never],
+                onShift: working.map((g) => staff[g]).filter(Boolean).sort() };
   await putCache(env, date, out).catch((e) => console.error("cache:", e.message));
   return out;
 }
@@ -506,7 +541,8 @@ export function renderHTML(s, { refresh = 60 } = {}) {
   <div class="filters">
     <select id="fl" onchange="setFloat(this.value)">
       <option value="">Float tonight: nobody</option>${
-      [...new Set(s.rows.flatMap((r) => [...r.servers, ...r.assisted]))].sort()
+      [...new Set([...(s.onShift ?? []),
+                   ...s.rows.flatMap((r) => [...r.servers, ...r.assisted])])].sort()
         .filter((n) => !(s.never ?? []).includes(n))
         .map((n) => `<option value="${esc(n)}"${
           (s.floats ?? []).includes(n) ? " selected" : ""}>Float tonight: ${esc(n)}</option>`).join("")}
