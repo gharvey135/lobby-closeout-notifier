@@ -171,7 +171,10 @@ def money(x):
 
 
 def handle(msg):
-    if not first_time("seen_event", msg.get("guid", "")):
+    # Only dedupe when there is an event GUID to dedupe on. An empty key would
+    # be inserted once and then silently swallow every later webhook.
+    event_guid = msg.get("guid") or ""
+    if event_guid and not first_time("seen_event", event_guid):
         return                                        # Toast retry
 
     order = (msg.get("details") or {}).get("order") or {}

@@ -3,13 +3,35 @@ main = "src/worker.js"
 compatibility_date = "2026-08-01"
 
 [vars]
-DRY_RUN = "1"          # flip to "0" with: npx wrangler deploy --var DRY_RUN:0
-                       # (secrets are set separately via `wrangler secret put`)
+# Sending is the deployed default ON PURPOSE. This used to be "1", with the
+# runbook telling you to override it on every deploy - so any plain
+# `npx wrangler deploy` silently put the service back into dry run and the
+# messages just stopped, with nothing in the logs that looked like a failure.
+# To go quiet, edit this to "1" and deploy, so the silence is in git.
+DRY_RUN = "0"
+
+# One heartbeat line to the group after close each night. Set "0" to stop it.
+NIGHTLY_SUMMARY = "1"
+
+# Set "0" to keep processing webhooks whose Toast-Signature does not verify
+# (still logged, still counted). For working out a wrong secret during a live
+# shift instead of dropping the whole night. Put it back to "1" afterwards.
+SIG_ENFORCE = "1"
+
+# Secrets are set separately:
+#   npx wrangler secret put TOAST_WEBHOOK_SECRET
+#   npx wrangler secret put TELEGRAM_BOT_TOKEN
+#   npx wrangler secret put TELEGRAM_CHAT_ID
+#   npx wrangler secret put DIAG_TOKEN     # any random string; enables /diag
 
 [[d1_databases]]
 binding = "DB"
 database_name = "lobby-closeout"
 database_id = "9765e2f6-bec0-4f85-8143-e0c53f6b279e"
+
+# 10:00 UTC = 5am Chicago (CDT) / 4am (CST) - after the venue has closed out.
+[triggers]
+crons = ["0 10 * * *"]
 
 # Retain logs so a shift can be reviewed afterwards, not only watched live.
 [observability]
