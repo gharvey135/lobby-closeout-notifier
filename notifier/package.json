@@ -1,0 +1,12 @@
+{
+  "name": "lobby-closeout-notify",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail",
+    "test": "node test_worker.mjs"
+  },
+  "devDependencies": { "wrangler": "^4" }
+}

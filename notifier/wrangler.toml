@@ -1,0 +1,64 @@
+# Lobby close-out notifier - a standalone Worker.
+#
+# Deliberately NOT the `lobby-closeout` worker. That one hosts the live table
+# spend page, the minimums alerts and the decline alerter. This is its own
+# worker, its own D1 database and its own secrets, so a deploy here can never
+# affect that project and a deploy there can never affect this one.
+
+name = "lobby-closeout-notify"
+main = "src/worker.js"
+compatibility_date = "2026-08-01"
+
+[vars]
+# Sending is the deployed default ON PURPOSE. The old worker defaulted to "1"
+# and expected `--var DRY_RUN:0` on every deploy, so a plain `wrangler deploy`
+# silently stopped the messages. To go quiet, edit this and deploy, so the
+# silence is recorded in git.
+DRY_RUN = "0"
+
+TOAST_HOST = "ws-api.toasttab.com"
+
+# The venue's own clock. Used to decide when the safety-net poll runs and to
+# stamp the message.
+VENUE_TZ = "America/Chicago"
+
+# The safety net. Toast's own guidance: "All Toast webhooks have a fallback
+# API. Your integration should periodically query the fallback API in case you
+# miss a webhook." The webhook is still the instant path - this only catches
+# what it misses, and is what makes the service work at all until the webhook
+# subscription for this endpoint exists.
+POLL_ENABLED = "1"
+POLL_FROM_HOUR = "18"    # venue-local hour to start polling
+POLL_TO_HOUR   = "6"     # ... and to stop (wraps past midnight)
+
+# One heartbeat line to the group after close. It is what makes a night of
+# zero close-outs distinguishable from a broken integration. "0" to stop it.
+NIGHTLY_SUMMARY = "1"
+
+# "0" processes webhooks whose Toast-Signature does not verify (still logged,
+# still counted) so a wrong secret costs a log line rather than a whole night.
+SIG_ENFORCE = "1"
+
+# Secrets - set with `npx wrangler secret put NAME` from this directory:
+#   TOAST_WEBHOOK_SECRET   from the webhook subscription page
+#   TELEGRAM_BOT_TOKEN     @BotFather
+#   TELEGRAM_CHAT_ID       the close-out group
+#   TOAST_CLIENT_ID        \
+#   TOAST_CLIENT_SECRET     > only needed for the safety-net poll
+#   TOAST_RESTAURANT_GUID  /
+#   DIAG_TOKEN             any random string; gates /diag
+
+[[d1_databases]]
+binding = "DB"
+database_name = "lobby-notify"
+# Fill in after: npx wrangler d1 create lobby-notify
+database_id = "PUT-THE-NEW-DATABASE-ID-HERE"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+# Every minute. The handler returns immediately outside venue hours, so this
+# costs nothing during the day and gives the safety net a 60-second worst case.
+[triggers]
+crons = ["* * * * *"]

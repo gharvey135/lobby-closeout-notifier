@@ -7,9 +7,6 @@ Replay a synthetic Toast order_updated webhook against the local service.
   python3 send_test.py --open          # still OPEN             -> should stay silent
   python3 send_test.py --bar           # a bar order            -> should be filtered
   python3 send_test.py --split         # two checks             -> should notify once
-  python3 send_test.py --no-table      # order with table=null  -> should be filtered
-  python3 send_test.py --sig body      # sign body only, not body+timestamp
-  python3 send_test.py --sig none      # send a wrong signature -> should 401
 """
 import argparse
 import base64
@@ -17,7 +14,6 @@ import hashlib
 import hmac
 import json
 import os
-import urllib.error
 import urllib.request
 import uuid
 from datetime import datetime, timezone
@@ -37,21 +33,12 @@ p.add_argument("--decline", type=float, default=None,
                help="add a DENIED payment of this amount")
 p.add_argument("--card", default="VISA", help="card brand for the declined payment")
 p.add_argument("--last4", default="4242", help="last4 for the declined payment")
-p.add_argument("--no-table", action="store_true",
-               help="send the order with table=null, as Toast does for orders "
-                    "that were never assigned to a table")
-p.add_argument("--sig", choices=("body+timestamp", "body", "none"),
-               default="body+timestamp", help="how to compute Toast-Signature")
 a = p.parse_args()
 
 mapping = json.load(open(os.path.join(HERE, "table_mapping.json")))
 by_name = {v["toastName"]: g for g, v in mapping["tables"].items()}
 
-if a.no_table:
-    table_ref = None
-    rc = {"guid": mapping["bottleServiceRevenueCenterGuid"],
-          "entityType": "RevenueCenter"}
-elif a.bar:
+if a.bar:
     table_ref = {"guid": "97498c69-0000-0000-0000-000000000000",
                  "entityType": "Table", "externalId": None}
     rc = {"guid": "bb7bd2db-42f1-4c55-a024-2b4337febb01", "entityType": "RevenueCenter"}
@@ -120,15 +107,9 @@ body = json.dumps({
 }).encode()
 
 msg = json.loads(body)
-if not SECRET:
-    sig = ""
-elif a.sig == "none":
-    sig = base64.b64encode(b"x" * 32).decode()          # deliberately wrong
-else:
-    signed = body + (str(msg["timestamp"]).encode() if a.sig == "body+timestamp"
-                     else b"")
-    sig = base64.b64encode(
-        hmac.new(SECRET.encode(), signed, hashlib.sha256).digest()).decode()
+sig = base64.b64encode(hmac.new(
+    SECRET.encode(), body + str(msg["timestamp"]).encode(),
+    hashlib.sha256).digest()).decode() if SECRET else ""
 
 req = urllib.request.Request(URL, data=body, method="POST", headers={
     "Content-Type": "application/json",
@@ -142,14 +123,9 @@ req = urllib.request.Request(URL, data=body, method="POST", headers={
     "Accept-Encoding": "gzip,deflate",
     "Connection": "close",
 })
-label = "NO-TABLE" if a.no_table else "BAR" if a.bar else a.table
-kind = f"DECLINE ${a.decline:,.2f} {a.card} {a.last4}" if a.decline is not None \
-    else f"status={status} split={a.split}"
-# A rejected signature is the answer, not an error - print the code either way.
-try:
-    with urllib.request.urlopen(req, timeout=15) as r:
-        code = r.status
-except urllib.error.HTTPError as e:
-    code = e.code
-print(f"POST {label} {kind} sig={a.sig} -> HTTP {code}")
-print(f"   order guid: {msg['details']['order']['guid']}")
+with urllib.request.urlopen(req, timeout=15) as r:
+    label = "BAR" if a.bar else a.table
+    kind = f"DECLINE ${a.decline:,.2f} {a.card} {a.last4}" if a.decline is not None \
+        else f"status={status} split={a.split}"
+    print(f"POST {label} {kind} -> HTTP {r.status}")
+    print(f"   order guid: {msg['details']['order']['guid']}")

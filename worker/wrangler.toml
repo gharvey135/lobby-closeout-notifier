@@ -3,29 +3,11 @@ main = "src/worker.js"
 compatibility_date = "2026-08-01"
 
 [vars]
-# Sending is the deployed default ON PURPOSE. This used to be "1", with the
-# comment below telling you to override it on every deploy - so any plain
-# `npx wrangler deploy` silently put close-outs, decline alerts and the spend
-# recap back into dry run, with nothing in the logs that looked like a failure.
-# To go quiet, edit this to "1" and deploy, so the silence is in git.
-DRY_RUN = "0"
-
+DRY_RUN = "1"
 DECLINE_ALERT_MIN = "100"   # alert on single declines at or above this
 TOAST_HOST = "https://ws-api.toasttab.com"
-
-# One heartbeat line to the close-out group after close each night. Set "0" to
-# stop it. It is what makes a night of zero webhooks visible.
-NIGHTLY_SUMMARY = "1"
-
-# Set "0" to keep processing webhooks whose Toast-Signature does not verify
-# (still logged, still counted). For working out a wrong secret during a live
-# shift instead of dropping the whole night. Put it back to "1" afterwards.
-SIG_ENFORCE = "1"
-
-# Secrets are set separately with `npx wrangler secret put NAME`:
-#   TOAST_WEBHOOK_SECRET  TELEGRAM_BOT_TOKEN  TELEGRAM_CHAT_ID
-#   TELEGRAM_DECLINES_CHAT_ID  MINS_TOKEN
-#   DIAG_TOKEN            optional; /diag falls back to MINS_TOKEN
+# DRY_RUN: flip with `npx wrangler deploy --var DRY_RUN:0`
+# secrets are set separately via `wrangler secret put`
 
 [[d1_databases]]
 binding = "DB"

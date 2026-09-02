@@ -22,7 +22,7 @@ import urllib.parse
 import urllib.request
 
 BASE = os.environ.get(
-    "BASE", "https://lobby-closeout.plain-wood-cd17.workers.dev").rstrip("/")
+    "BASE", "https://lobby-closeout-notify.plain-wood-cd17.workers.dev").rstrip("/")
 
 p = argparse.ArgumentParser()
 p.add_argument("--diag", action="store_true", help="also dump recent decisions")
@@ -48,6 +48,10 @@ print(f"  sending            {'NO - DRY RUN' if h.get('dryRun') else 'yes'}")
 print(f"  signature enforced {h.get('signatureEnforced')}")
 print(f"  telegram chat      {h.get('chatId')}")
 print(f"  webhooks received  {h.get('webhooksReceived')}")
+print(f"  poll (safety net)  {'on' if h.get('pollEnabled') else 'OFF'}"
+      f"   last run {h.get('lastPollAt') or 'never'}")
+print(f"  messages sent      {h.get('sentViaWebhook')} by webhook, "
+      f"{h.get('sentViaPoll')} by poll")
 print(f"  last webhook       {h.get('lastWebhookAt') or 'NEVER'}")
 print(f"  last message sent  {h.get('lastSentAt') or 'never'}")
 if h.get("lastTelegramError"):
@@ -81,6 +85,11 @@ elif outcomes.get("no_table"):
     print("  Orders are arriving with no table attached.")
     print("  -> staff are not assigning tables in Toast, or the floor plan")
     print("     changed. Re-run toast_config_map.py / build_mapping.py.")
+elif h.get("sentViaPoll") and not h.get("sentViaWebhook"):
+    print("  Messages ARE going out, but only the poll is finding closes.")
+    print("  -> the group is being notified, so nothing is on fire; but the")
+    print("     webhook subscription for this endpoint is not delivering.")
+    print("     Ask Toast to point an order_updated subscription here.")
 elif not outcomes.get("sent"):
     print("  Toast is reaching us and everything is being filtered out.")
     print("  -> run with --diag to see the reasons.")
