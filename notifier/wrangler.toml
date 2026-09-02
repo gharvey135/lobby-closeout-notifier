@@ -52,7 +52,7 @@ SIG_ENFORCE = "1"
 binding = "DB"
 database_name = "lobby-notify"
 # Fill in after: npx wrangler d1 create lobby-notify
-database_id = "PUT-THE-NEW-DATABASE-ID-HERE"
+database_id = "62e0f175-d382-4c2e-897c-cff242f2204f"
 
 [observability]
 enabled = true
