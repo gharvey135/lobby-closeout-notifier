@@ -58,3 +58,12 @@ CREATE TABLE IF NOT EXISTS staff_role (
   name TEXT PRIMARY KEY,
   role TEXT NOT NULL
 );
+
+-- Per-night float overrides. A row here beats the standing staff_role entry,
+-- because who floats can change from one night to the next.
+CREATE TABLE IF NOT EXISTS staff_night (
+  business_date TEXT,
+  name          TEXT,
+  role          TEXT NOT NULL,
+  PRIMARY KEY (business_date, name)
+);

@@ -87,13 +87,20 @@ async function servers(env) {
  *     ON CONFLICT(name) DO UPDATE SET role=excluded.role;
  * Use role 'never' for anyone who should never be labelled one.
  */
-async function declaredFloats(env) {
-  const { results } = await env.DB.prepare(
-    "SELECT name, role FROM staff_role").all();
+async function declaredFloats(env, date) {
+  const [standing, night] = await Promise.all([
+    env.DB.prepare("SELECT name, role FROM staff_role").all(),
+    env.DB.prepare("SELECT name, role FROM staff_night WHERE business_date = ?")
+      .bind(date).all(),
+  ]);
+  const role = new Map();
+  for (const r of standing.results ?? []) role.set(r.name, r.role);
+  // A float can differ night to night, so the nightly row wins.
+  for (const r of night.results ?? []) role.set(r.name, r.role);
   const floats = new Set(), never = new Set();
-  for (const r of results ?? []) {
-    if (r.role === "float") floats.add(r.name);
-    else if (r.role === "never") never.add(r.name);
+  for (const [name, v] of role) {
+    if (v === "float") floats.add(name);
+    else if (v === "never") never.add(name);
   }
   return { floats, never };
 }
@@ -135,7 +142,7 @@ function checkRecord(o, c, staff, table) {
               serviceCharge: 0, tax: c.taxAmount ?? 0, tips: 0, paid: 0,
               open: c.paymentStatus === "OPEN" ? 1 : 0,
               servers: new Set(), assisted: new Set(), items: new Map(),
-              firstRing: null,
+              cards: 0, firstRing: null,
               openedAt: Date.parse(c.openedDate ?? o.openedDate ?? 0) || null,
               closedAt: c.paymentStatus === "OPEN" ? null
                         : (Date.parse(c.closedDate ?? 0) || null) };
@@ -163,6 +170,10 @@ function checkRecord(o, c, staff, table) {
   if (ob && ob !== serverGuid && staff[ob]) r.assisted.add(staff[ob]);
   for (const p of c.payments ?? []) {
     if (!VALID_PAYMENT.has(p.paymentStatus)) continue;
+    // A party often splits across several cards. Every captured payment on
+    // the table is summed into the same seating; more than one just means a
+    // split bill, never a second party.
+    r.cards += 1;
     r.tips += p.tipAmount ?? 0;
     r.paid += p.amount ?? 0;
     const pg = p.server?.guid;
@@ -180,7 +191,7 @@ function mergeInto(a, b) {
   a.checkGuids.push(...b.checkGuids);
   if (!a.guest && b.guest) a.guest = b.guest;
   for (const k of ["itemSales", "surcharge", "subtotal", "serviceCharge",
-                   "tax", "tips", "paid", "open"]) a[k] += b[k];
+                   "tax", "tips", "paid", "open", "cards"]) a[k] += b[k];
   for (const [k, v] of b.items) {
     const cur = a.items.get(k) ?? { qty: 0, amount: 0 };
     cur.qty += v.qty; cur.amount += v.amount;
@@ -237,7 +248,7 @@ export async function liveSpend(env, date = businessDate()) {
   const staff = await servers(env);
   const [orders, roles] = await Promise.all([
     fetchOrders(env, date),
-    declaredFloats(env).catch(() => ({ floats: new Set(), never: new Set() })),
+    declaredFloats(env, date).catch(() => ({ floats: new Set(), never: new Set() })),
   ]);
   const rows = aggregate(orders, staff);
   for (const r of rows) {
@@ -308,7 +319,9 @@ export function renderHTML(s, { refresh = 60 } = {}) {
       .map(([n, v]) => `<li><span>${v.qty % 1 ? v.qty : v.qty.toFixed(0)}&times; ${esc(n)}</span>` +
                        `<b>$${money(v.amount)}</b></li>`).join("");
     const span = `${hhmm(r.firstRing)} \u2013 ${r.closedAt ? hhmm(r.closedAt) : "open"}`;
-    return `<article class="t${r.open ? " open" : ""}">
+    const who = [...r.servers, ...r.assisted].join("|");
+    return `<article class="t${r.open ? " open" : ""}"
+      data-table="${esc(r.table)}" data-staff="${esc(who)}" data-amt="${r.subtotal}">
       <header><h2>${esc(r.table)}${r.guest
         ? `<span class="guest">${esc(r.guest)}</span>` : ""}${r.seatingCount > 1
         ? `<span class="seat">seating ${r.seating} of ${r.seatingCount}</span>` : ""}</h2>
@@ -324,7 +337,8 @@ export function renderHTML(s, { refresh = 60 } = {}) {
       <div class="sub">products $${money(r.itemSales)}${r.surcharge
         ? ` &middot; card surcharge $${money(r.surcharge)}` : ""} &middot;
         tax $${money(r.tax)} &middot; svc $${money(r.serviceCharge)} &middot;
-        tips $${money(r.tips)} &middot; collected $${money(r.paid + r.tips)}</div>
+        tips $${money(r.tips)} &middot; collected $${money(r.paid + r.tips)}${
+          r.cards > 1 ? ` &middot; split across ${r.cards} cards` : ""}</div>
     </article>`;
   }).join("");
 
@@ -351,6 +365,10 @@ export function renderHTML(s, { refresh = 60 } = {}) {
        background:var(--card);border:1px solid var(--line);border-radius:10px;
        padding:.55rem .6rem;font-weight:600;font-size:.95rem}
   .datebtn input{position:absolute;inset:0;opacity:0;width:100%;height:100%;border:0}
+  .filters{display:flex;gap:.5rem;margin-bottom:.6rem}
+  .filters select{flex:1;min-width:0;background:var(--card);color:var(--fg);
+       border:1px solid var(--line);border-radius:10px;padding:.5rem .6rem;
+       font-size:.9rem;font-weight:600;-webkit-appearance:none;appearance:none}
   .top h1{margin:0;font-size:.72rem;letter-spacing:.12em;color:var(--dim);font-weight:600}
   .tot{font-size:2rem;font-weight:700;letter-spacing:-.02em;margin-top:.05rem}
   .as{font-size:.78rem;color:var(--dim)}
@@ -387,9 +405,18 @@ export function renderHTML(s, { refresh = 60 } = {}) {
     </label>
     <button onclick="go(1)" aria-label="next night">&rsaquo;</button>
   </div>
+  <div class="filters">
+    <select id="ft" onchange="applyFilter()"><option value="">All tables</option>${
+      [...new Set(s.rows.map((r) => r.table))]
+        .sort((a, b) => a.localeCompare(b, "en", { numeric: true }))
+        .map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join("")}</select>
+    <select id="fs" onchange="applyFilter()"><option value="">All staff</option>${
+      [...new Set(s.rows.flatMap((r) => [...r.servers, ...r.assisted]))].sort()
+        .map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select>
+  </div>
   <h1>TABLE SPEND</h1>
-  <div class="tot">$${money(total)}</div>
-  <div class="as">${s.rows.length} seating${s.rows.length === 1 ? "" : "s"} &middot; as of ${when}</div>
+  <div class="tot" id="tot">$${money(total)}</div>
+  <div class="as" id="cnt">${s.rows.length} seating${s.rows.length === 1 ? "" : "s"} &middot; as of ${when}</div>
 </div>
 <main>${cards || '<p class="empty">No tables rung yet for this date.</p>'}</main>
 <a class="refresh" href="">Refresh</a>
@@ -397,6 +424,22 @@ export function renderHTML(s, { refresh = 60 } = {}) {
   // Keep the access key (and any other params) when changing date.
   function nav(d){var u=new URL(location.href);u.searchParams.set('date',d);location.href=u;}
   function pick(v){ if(v) nav(v.replace(/-/g,'')); }
+  // Filtering is local to the page - no reload, and the total above always
+  // reflects what you are actually looking at.
+  function applyFilter(){
+    var t=document.getElementById('ft').value, w=document.getElementById('fs').value;
+    var sum=0, n=0;
+    document.querySelectorAll('article.t').forEach(function(el){
+      var staff=(el.dataset.staff||'').split('|');
+      var show=(!t||el.dataset.table===t)&&(!w||staff.indexOf(w)>=0);
+      el.style.display=show?'':'none';
+      if(show){ n++; sum+=parseFloat(el.dataset.amt||'0'); }
+    });
+    document.getElementById('tot').textContent='$'+sum.toLocaleString('en-US',
+      {minimumFractionDigits:2,maximumFractionDigits:2});
+    var c=document.getElementById('cnt');
+    c.textContent=n+' seating'+(n===1?'':'s')+c.textContent.slice(c.textContent.indexOf(' \u00b7'));
+  }
   function go(step){
     var d=new Date('${iso}T12:00:00Z');
     d.setUTCDate(d.getUTCDate()+step);
