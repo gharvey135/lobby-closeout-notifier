@@ -566,8 +566,11 @@ export function renderHTML(s, { refresh = 60 } = {}) {
   function pick(v){ if(v) nav(v.replace(/-/g,'')); }
   // Filtering is local to the page - no reload, and the total above always
   // reflects what you are actually looking at.
-  function applyFilter(){
+  // The page reloads itself every 60s, which would otherwise drop whatever
+  // you had filtered to. Selections are remembered and reapplied on load.
+  function applyFilter(save){
     var t=document.getElementById('ft').value, w=document.getElementById('fs').value;
+    if(save!==false){ try{ localStorage.setItem('lobbyFilter', t+'\u0000'+w); }catch(e){} }
     var sum=0, n=0;
     document.querySelectorAll('article.t').forEach(function(el){
       var staff=(el.dataset.staff||'').split('|');
@@ -580,6 +583,19 @@ export function renderHTML(s, { refresh = 60 } = {}) {
     var c=document.getElementById('cnt');
     c.textContent=n+' seating'+(n===1?'':'s')+c.textContent.slice(c.textContent.indexOf(' \u00b7'));
   }
+  (function restoreFilter(){
+    var v=null;
+    try{ v=localStorage.getItem('lobbyFilter'); }catch(e){}
+    if(!v) return;
+    var p=v.split('\u0000'), ft=document.getElementById('ft'), fs=document.getElementById('fs');
+    // Only reapply a value that still exists tonight.
+    function pick(sel,val){
+      if(!val) return;
+      for(var i=0;i<sel.options.length;i++) if(sel.options[i].value===val){ sel.value=val; return; }
+    }
+    pick(ft,p[0]); pick(fs,p[1]);
+    if(ft.value||fs.value) applyFilter(false);
+  })();
   function go(step){
     var d=new Date('${iso}T12:00:00Z');
     d.setUTCDate(d.getUTCDate()+step);
