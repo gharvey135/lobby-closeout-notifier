@@ -135,7 +135,8 @@ export function aggregate(orders, staff = {}) {
     const checks = (o.checks ?? []).filter((c) => !c.voided && !c.deleted);
     if (!checks.length) continue;
 
-    const r = { table, order: String(o.displayNumber ?? ""), itemSales: 0,
+    const r = { table, order: String(o.displayNumber ?? ""), orderGuid: o.guid,
+                checkGuids: [], itemSales: 0,
                 surcharge: 0, subtotal: 0, serviceCharge: 0, tax: 0, tips: 0,
                 paid: 0, checks: [], open: 0, servers: new Set(),
                 items: new Map(), firstRing: null, closedAt: null,
@@ -148,6 +149,7 @@ export function aggregate(orders, staff = {}) {
     let allClosed = true, lastClose = 0;
     for (const c of checks) {
       r.checks.push(String(c.displayNumber));
+      r.checkGuids.push(c.guid);
       if (c.paymentStatus === "OPEN") { r.open++; allClosed = false; }
       r.subtotal += c.amount ?? 0;
       r.tax += c.taxAmount ?? 0;
@@ -234,6 +236,7 @@ export function renderText(s) {
     lines.push(`${r.table}${r.seatingCount > 1 ? ` (${r.seating}/${r.seatingCount})` : ""}` +
                `  $${money(r.itemSales)}  ${hhmm(r.firstRing)}-` +
                `${r.closedAt ? hhmm(r.closedAt) : "open"}` +
+               `  ord#${r.order}/chk#${r.checks.join(",#")}` +
                (r.servers.size ? `  ${[...r.servers][0]}` : "") +
                (r.assisted?.size ? ` + ${[...r.assisted].join(", ")}` : ""));
   }
@@ -268,7 +271,8 @@ export function renderHTML(s, { refresh = 60 } = {}) {
         r.assisted?.size ? `<span class="asst">+ ${esc([...r.assisted].join(", "))}${
           r.assistedFloat ? " (float)" : ""}</span>` : ""}
         ${r.open ? '<span class="badge">OPEN</span>' : ""}</div>
-      <div class="meta">${span} &middot; check ${esc(r.checks.join(", "))}</div>
+      <div class="meta">${span} &middot; order #${esc(r.order)} &middot;
+        check${r.checks.length > 1 ? "s" : ""} #${esc(r.checks.join(", #"))}</div>
       <ul class="items">${items || "<li><span>nothing rung</span></li>"}</ul>
       <div class="sub">tax $${money(r.tax)} &middot; svc $${money(r.serviceCharge)}
         &middot; tips $${money(r.tips)} &middot; collected $${money(r.paid + r.tips)}</div>
