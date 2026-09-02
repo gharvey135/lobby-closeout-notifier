@@ -187,7 +187,8 @@ export default {
         return new Response("Unauthorized", { status: 401 });
       try {
         const date = url.searchParams.get("date") || businessDate();
-        const s = await liveSpend(env, date);
+        const s = await liveSpend(env, date,
+                                  { fresh: url.searchParams.get("fresh") === "1" });
 
         if (url.searchParams.get("push") === "1") {
           ctx.waitUntil(fetch(

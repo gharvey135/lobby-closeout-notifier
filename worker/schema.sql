@@ -67,3 +67,11 @@ CREATE TABLE IF NOT EXISTS staff_night (
   role          TEXT NOT NULL,
   PRIMARY KEY (business_date, name)
 );
+
+-- Short-lived snapshot of a night's computed rows. Makes repeat loads instant
+-- and keeps a busy shift from hammering the Toast API.
+CREATE TABLE IF NOT EXISTS spend_cache (
+  business_date TEXT PRIMARY KEY,
+  payload       TEXT,
+  at            TEXT
+);

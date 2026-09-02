@@ -105,18 +105,41 @@ async function declaredFloats(env, date) {
   return { floats, never };
 }
 
+/**
+ * Toast rate-limits hard: six concurrent page requests earns a 429 for every
+ * subsequent call, not just the excess ones. Two at a time is the compromise
+ * between the 13-second sequential load and getting throttled. The snapshot
+ * cache below is what actually keeps request volume down.
+ */
+const BATCH = 2;
+const RETRY_MS = [400, 1200, 3000];
+
 async function fetchOrders(env, date) {
   const token = await toastToken(env);
+  const head = { Authorization: `Bearer ${token}`,
+                 "Toast-Restaurant-External-ID": env.TOAST_RESTAURANT_GUID };
+  const page = async (n) => {
+    for (let attempt = 0; ; attempt++) {
+      const r = await fetch(
+        `${env.TOAST_HOST}/orders/v2/ordersBulk?businessDate=${date}&page=${n}&pageSize=100`,
+        { headers: head });
+      if (r.ok) return r.json();
+      // 429 is throttling, not a failure. Back off and try again.
+      if (r.status === 429 && attempt < RETRY_MS.length) {
+        await new Promise((res) => setTimeout(res, RETRY_MS[attempt]));
+        continue;
+      }
+      throw new Error(`ordersBulk page ${n}: ${r.status}`);
+    }
+  };
+
   const out = [];
-  for (let page = 1; page <= 60; page++) {
-    const r = await fetch(
-      `${env.TOAST_HOST}/orders/v2/ordersBulk?businessDate=${date}&page=${page}&pageSize=100`,
-      { headers: { Authorization: `Bearer ${token}`,
-                   "Toast-Restaurant-External-ID": env.TOAST_RESTAURANT_GUID } });
-    if (!r.ok) throw new Error(`ordersBulk ${r.status}`);
-    const batch = await r.json();
-    out.push(...batch);
-    if (batch.length < 100) break;
+  for (let start = 1; start <= 60; start += BATCH) {
+    const batch = await Promise.all(
+      Array.from({ length: BATCH }, (_, i) => page(start + i)));
+    for (const b of batch) out.push(...b);
+    // A short page means we have reached the end of the night.
+    if (batch.some((b) => b.length < 100)) break;
   }
   return out;
 }
@@ -244,18 +267,61 @@ export function aggregate(orders, staff = {}) {
   return seatings;
 }
 
-export async function liveSpend(env, date = businessDate()) {
+/** Rows contain Sets and Maps; flatten for storage and rebuild on read. */
+const packRows = (rows) => rows.map((r) => ({ ...r,
+  servers: [...r.servers], assisted: [...r.assisted], items: [...r.items] }));
+const unpackRows = (rows) => rows.map((r) => ({ ...r,
+  servers: new Set(r.servers), assisted: new Set(r.assisted),
+  items: new Map(r.items) }));
+
+async function cached(env, date, { anyAge = false } = {}) {
+  const ttl = anyAge ? Infinity : Number(env.SPEND_CACHE_SECONDS ?? 60) * 1000;
+  if (ttl <= 0) return null;
+  const row = await env.DB.prepare(
+    "SELECT payload, at FROM spend_cache WHERE business_date = ?").bind(date).first();
+  if (!row || Date.now() - Number(row.at) > ttl) return null;
+  const d = JSON.parse(row.payload);
+  return { ...d, rows: unpackRows(d.rows), cachedAt: Number(row.at) };
+}
+
+async function putCache(env, date, data) {
+  await env.DB.prepare(
+    "INSERT INTO spend_cache (business_date, payload, at) VALUES (?, ?, ?) " +
+    "ON CONFLICT(business_date) DO UPDATE SET payload=excluded.payload, at=excluded.at")
+    .bind(date, JSON.stringify({ ...data, rows: packRows(data.rows) }),
+          String(Date.now())).run();
+}
+
+export async function liveSpend(env, date = businessDate(), opts = {}) {
+  if (!opts.fresh) {
+    const hit = await cached(env, date).catch(() => null);
+    if (hit) return hit;
+  }
   const staff = await servers(env);
-  const [orders, roles] = await Promise.all([
-    fetchOrders(env, date),
-    declaredFloats(env, date).catch(() => ({ floats: new Set(), never: new Set() })),
-  ]);
+  let orders, roles;
+  try {
+    [orders, roles] = await Promise.all([
+      fetchOrders(env, date),
+      declaredFloats(env, date).catch(() => ({ floats: new Set(), never: new Set() })),
+    ]);
+  } catch (e) {
+    // Toast unreachable or throttling. A slightly old number with its
+    // timestamp on it beats an error page during service.
+    const stale = await cached(env, date, { anyAge: true }).catch(() => null);
+    if (stale) {
+      console.warn("serving stale snapshot:", e.message);
+      return { ...stale, stale: true, error: e.message };
+    }
+    throw e;
+  }
   const rows = aggregate(orders, staff);
   for (const r of rows) {
     const everyone = [...r.servers, ...r.assisted];
     r.floats = everyone.filter((n) => roles.floats.has(n) && !roles.never.has(n));
   }
-  return { date, rows, orderCount: orders.length, floats: [...roles.floats] };
+  const out = { date, rows, orderCount: orders.length, floats: [...roles.floats] };
+  await putCache(env, date, out).catch((e) => console.error("cache:", e.message));
+  return out;
 }
 
 const hhmm = (ms) => ms ? new Intl.DateTimeFormat("en-US", {
@@ -416,7 +482,8 @@ export function renderHTML(s, { refresh = 60 } = {}) {
   </div>
   <h1>TABLE SPEND</h1>
   <div class="tot" id="tot">$${money(total)}</div>
-  <div class="as" id="cnt">${s.rows.length} seating${s.rows.length === 1 ? "" : "s"} &middot; as of ${when}</div>
+  <div class="as" id="cnt">${s.rows.length} seating${s.rows.length === 1 ? "" : "s"} &middot; as of ${
+    s.cachedAt ? hhmm(s.cachedAt) : when}${s.stale ? " &middot; Toast unreachable, showing last good pull" : ""}</div>
 </div>
 <main>${cards || '<p class="empty">No tables rung yet for this date.</p>'}</main>
 <a class="refresh" href="">Refresh</a>
