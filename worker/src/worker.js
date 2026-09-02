@@ -3,18 +3,23 @@
  *
  * Receives Toast `order_updated` webhooks, keeps only bottle-service tables,
  * and posts to a Telegram group the moment every check on an order is paid.
+ * Shares the webhook feed with the decline alerter, and hosts the live spend
+ * page (see spend.js / minimums.js / declines.js).
  *
  * Port of notify_service.py. Same filter, same tests.
  *
- * The first real shift produced no messages, and the old build could not say
- * why: it logged nothing for the ~99% of webhooks it dropped, so "Toast never
- * called us", "the signature was rejected", "no bottle table closed" and
- * "Telegram refused the message" all looked identical from outside. Every
- * request is now counted in D1 with the reason it stopped, `/health` reports
- * those counters, and a nightly heartbeat posts them to the group - so silence
- * is never ambiguous again.
+ * Three shifts went by with no close-out message and nothing here could say
+ * why: the handler logged nothing for the ~99% of webhooks it discards, so
+ * "Toast never called us", "the signature was rejected", "no bottle table
+ * closed" and "Telegram refused the message" all looked identical from
+ * outside. Every request is now counted in D1 with the reason it stopped,
+ * /health reports those counters, and a nightly heartbeat posts them - so
+ * silence is never ambiguous again.
  */
 import { TABLES } from "./tables.js";
+import { handleDeclines, nightlyDeclineSummary } from "./declines.js";
+import { liveSpend, renderHTML, renderText, businessDate, venueHour,
+         nightlySpendSummary } from "./spend.js";
 
 const VENUE_TZ = "America/Chicago";
 
@@ -48,11 +53,11 @@ async function hmacB64(secret, message) {
  * Which signing scheme produced this Toast-Signature, or null for neither.
  *
  * Toast documents `HMAC-SHA256(secret, body + timestamp)`, base64 (see
- * "Message signing" in their developer guide), and that is what we send in
- * send_test.py - so a synthetic test passes whether or not the real webhook
- * agrees. Body-only is the other scheme in the wild. Accepting either costs
- * nothing (both need the secret) and the log line below names the one Toast
- * actually used, so the loser can be deleted after one real shift.
+ * "Message signing" in their developer guide), and that is what send_test.py
+ * sends - so a synthetic test passes whether or not the real webhook agrees.
+ * Body-only is the other scheme in the wild. Accepting either costs nothing
+ * (both need the secret) and the recorded scheme names the one Toast really
+ * uses, so the loser can be deleted after one real shift.
  */
 async function verifySignature(secret, raw, timestamp, got) {
   for (const [scheme, message] of [["body+timestamp", raw + timestamp],
@@ -99,10 +104,9 @@ async function readMeta(env) {
 }
 
 /**
- * Keep the interesting decisions for later reading. Not every webhook - Toast
- * posts on every order change all night - only the ones worth explaining:
- * anything rejected at the door, anything on a watched table, anything that
- * arrived with no table at all.
+ * Keep the decisions worth explaining. Not every webhook - Toast posts on
+ * every order change all night - only anything rejected at the door, anything
+ * on a watched table, and anything that arrived with no table at all.
  */
 async function logDecision(env, d) {
   try {
@@ -143,12 +147,13 @@ async function firstTime(db, table, key) {
 
 // ---------------------------------------------------------------- telegram
 /**
- * Post to the group. Returns null on success, an error string otherwise.
+ * Post to the close-out group. Returns null on success, an error string
+ * otherwise.
  *
  * Telegram turns a basic group into a supergroup when it grows, which changes
- * the chat id - the exact thing that happens when colleagues are added, and a
- * silent killer if it is only handled for one message. The new id is written
- * back to D1 and used from then on, so delivery self-heals for good.
+ * the chat id - exactly what happens when colleagues are added, and a silent
+ * killer if it is only handled for one message. The new id is written back to
+ * D1 and used from then on, so delivery self-heals for good.
  */
 async function sendTelegram(env, text) {
   let chatId = env.TELEGRAM_CHAT_ID;
@@ -232,11 +237,10 @@ async function handle(msg, env) {
   const eventGuid = msg?.guid ?? null;
   const order = msg?.details?.order ?? {};
   const orderGuid = order.guid ?? null;
-  const base = { eventGuid, orderGuid };
 
   // Toast retries. A missing event guid is not a reason to drop the webhook -
-  // the order-guid dedupe below still stops a second message - so only skip
-  // when we actually recognise the guid.
+  // the order-guid dedupe in handleCloseout still stops a second message - so
+  // only skip when we actually recognise the guid.
   if (eventGuid) {
     let fresh = true;
     try {
@@ -244,16 +248,33 @@ async function handle(msg, env) {
     } catch (e) {
       console.error("seen_event dedupe failed, processing anyway:", e.message);
     }
-    if (!fresh) return finish(env, { ...base, outcome: "duplicate_event" });
+    if (!fresh) return finish(env, { eventGuid, orderGuid,
+                                     outcome: "duplicate_event" });
   }
 
   if (!msg?.details?.order) {
-    return finish(env, { ...base, outcome: "no_order",
+    return finish(env, { eventGuid, outcome: "no_order",
                          detail: `keys=${Object.keys(msg ?? {}).join(",")}` });
   }
   if (order.voided || order.deleted) {
-    return finish(env, { ...base, outcome: "voided" });
+    return finish(env, { eventGuid, orderGuid, outcome: "voided" });
   }
+
+  // Two independent concerns off one webhook feed. A failure in either must
+  // not stop the other, so they settle separately.
+  const r = await Promise.allSettled([
+    handleCloseout(order, env, eventGuid),
+    handleDeclines(order, env),
+  ]);
+  r.forEach((x, i) => {
+    if (x.status === "rejected")
+      console.error(i === 0 ? "closeout:" : "declines:", x.reason?.stack ?? x.reason);
+  });
+}
+
+async function handleCloseout(order, env, eventGuid = null) {
+  const orderGuid = order.guid ?? null;
+  const base = { eventGuid, orderGuid };
 
   // Split apart deliberately: "Toast sent no table at all" and "this was the
   // bar" are the same silence but completely different problems.
@@ -310,12 +331,12 @@ async function handle(msg, env) {
 /**
  * Once a night, after close, say what the shift looked like.
  *
- * This is the part that was missing. A quiet Telegram group used to mean
- * either "nothing closed" or "the integration is dead", and there was no way
- * to tell which without opening Cloudflare. Now the group is told, in one
- * line, how many webhooks Toast actually delivered.
+ * This is the part that was missing. A quiet close-out group meant either
+ * "nothing closed" or "the integration is dead", with no way to tell which
+ * without opening Cloudflare. Now the group is told, in one line, how many
+ * webhooks Toast actually delivered.
  */
-async function nightly(env) {
+export async function nightlyCloseoutHeartbeat(env) {
   const m = await readMeta(env);
   const n = (k) => Number(m[k] ?? 0);
   const since = (k) => n(k) - Number(m[`snap_${k}`] ?? 0);
@@ -337,7 +358,7 @@ async function nightly(env) {
   if (env.DRY_RUN === "1") parts.push("DRY_RUN is on - nothing is being sent.");
 
   const summary = parts.join("\n");
-  console.log("nightly:", summary.replace(/\n/g, " | "));
+  console.log("heartbeat:", summary.replace(/\n/g, " | "));
 
   // Snapshot so tomorrow's numbers are for tomorrow's shift.
   await record(env, { set: Object.fromEntries(
@@ -361,7 +382,25 @@ async function nightly(env) {
 // ----------------------------------------------------------------- entry
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(nightly(env).catch((e) => console.error("nightly:", e.stack)));
+    // One scheduled handler, several crons. Dispatch on venue-local hour so
+    // the schedule stays readable and DST is handled for us.
+    const h = venueHour();
+    const jobs = [];
+
+    // After the 4am business-date roll, the night is final. The spend recap
+    // shares the page's aggregation so the two can never report different
+    // numbers for the same table.
+    if (h >= 5) {
+      jobs.push(["declines", nightlyDeclineSummary(env)]);
+      jobs.push(["spend-summary", nightlySpendSummary(env)]);
+      jobs.push(["closeout-heartbeat", nightlyCloseoutHeartbeat(env)]);
+    }
+
+    ctx.waitUntil(Promise.allSettled(jobs.map(([, p]) => p)).then((rs) =>
+      rs.forEach((r, i) => {
+        if (r.status === "rejected")
+          console.error(`${jobs[i][0]}:`, r.reason?.stack ?? r.reason);
+      })));
   },
 
   async fetch(request, env, ctx) {
@@ -374,6 +413,7 @@ export default {
         tables: Object.keys(TABLES).length,
         dryRun: env.DRY_RUN === "1",
         signatureEnforced: Boolean(env.TOAST_WEBHOOK_SECRET) && env.SIG_ENFORCE !== "0",
+        signatureScheme: m.signature_scheme ?? null,
         chatId: m.chat_id ?? env.TELEGRAM_CHAT_ID ?? null,
         webhooksReceived: Number(m.webhooks_received ?? 0),
         lastWebhookAt: m.last_webhook_at ?? null,
@@ -387,10 +427,11 @@ export default {
     }
 
     // The decision tail carries guest names and table totals, so it is not
-    // public: no DIAG_TOKEN set, no endpoint.
+    // public. DIAG_TOKEN if set, otherwise the existing MINS_TOKEN, so this
+    // needs no new secret.
     if (request.method === "GET" && url.pathname === "/diag") {
-      if (!env.DIAG_TOKEN ||
-          url.searchParams.get("token") !== env.DIAG_TOKEN) {
+      const token = env.DIAG_TOKEN || env.MINS_TOKEN;
+      if (!token || url.searchParams.get("token") !== token) {
         return new Response("Not found", { status: 404 });
       }
       const limit = Math.min(Number(url.searchParams.get("n") ?? 50) || 50, 200);
@@ -398,6 +439,71 @@ export default {
         "SELECT at, event_guid, order_guid, table_name, outcome, detail " +
         "FROM decisions ORDER BY id DESC LIMIT ?1").bind(limit).all();
       return Response.json({ decisions: results ?? [] });
+    }
+
+    // Set (or clear) tonight's float from the phone, then return to the page.
+    // Writes only to our own D1 -- Toast is never written to.
+    if (request.method === "GET" && url.pathname === "/float") {
+      if (!env.MINS_TOKEN || url.searchParams.get("key") !== env.MINS_TOKEN)
+        return new Response("Unauthorized", { status: 401 });
+      const date = url.searchParams.get("date") || businessDate();
+      const name = (url.searchParams.get("name") || "").trim();
+      try {
+        await env.DB.prepare(
+          "DELETE FROM staff_night WHERE business_date = ? AND role = 'float'")
+          .bind(date).run();
+        if (name) {
+          await env.DB.prepare(
+            "INSERT INTO staff_night (business_date, name, role) VALUES (?, ?, 'float') " +
+            "ON CONFLICT(business_date,name) DO UPDATE SET role='float'")
+            .bind(date, name).run();
+        }
+        // Drop the snapshot so the label shows immediately.
+        await env.DB.prepare("DELETE FROM spend_cache WHERE business_date = ?")
+          .bind(date).run();
+      } catch (e) {
+        console.error("/float:", e.stack);
+        return new Response(`error: ${e.message}`, { status: 500 });
+      }
+      const back = new URL(request.url);
+      back.pathname = "/tables";
+      back.searchParams.delete("name");
+      return Response.redirect(back.toString(), 302);
+    }
+
+    // Live table spend, for reading on a phone during service. Pulls fresh
+    // from Toast on every request -- roughly 2-4s, so nothing is ever stale.
+    // Token-guarded: this is a public URL that returns revenue figures.
+    if (request.method === "GET" && (url.pathname === "/tables" || url.pathname === "/mins")) {
+      if (!env.MINS_TOKEN || url.searchParams.get("key") !== env.MINS_TOKEN)
+        return new Response("Unauthorized", { status: 401 });
+      try {
+        const date = url.searchParams.get("date") || businessDate();
+        const s = await liveSpend(env, date,
+                                  { fresh: url.searchParams.get("fresh") === "1" });
+
+        if (url.searchParams.get("push") === "1") {
+          ctx.waitUntil(fetch(
+            `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
+            { method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID,
+                                     text: renderText(s) }) }));
+        }
+        if (url.searchParams.get("format") === "json")
+          return Response.json({ ...s, rows: s.rows.map((r) =>
+            ({ ...r, servers: [...r.servers], items: Object.fromEntries(r.items) })) });
+        if (url.searchParams.get("format") === "text")
+          return new Response(renderText(s),
+            { headers: { "Content-Type": "text/plain; charset=utf-8" } });
+
+        const refresh = Number(url.searchParams.get("refresh") || 60);
+        return new Response(renderHTML(s, { refresh }), {
+          headers: { "Content-Type": "text/html; charset=utf-8",
+                     "Cache-Control": "no-store" } });
+      } catch (e) {
+        console.error("/tables:", e.stack);
+        return new Response(`error: ${e.message}`, { status: 500 });
+      }
     }
 
     if (request.method !== "POST") return new Response("Not found", { status: 404 });

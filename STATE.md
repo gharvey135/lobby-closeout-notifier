@@ -8,6 +8,12 @@ Texts the Telegram group when a bottle-service table finishes paying in Toast.
 
 ---
 
+> **This branch now contains `master`.** The close-out notifier shares one
+> Cloudflare Worker with the live table-spend page, the minimums alerts and
+> the decline alerter (`worker/src/spend.js`, `minimums.js`, `declines.js`).
+> They are all `lobby-closeout`. Deploying anything that is not merged with
+> `master` deletes the others. See `SETUP-LIVE-SPEND.md` for the spend side.
+
 ## Status: LIVE, but the first real shift produced nothing
 
 The weekend of 2026-08-29 was the first shift with real Toast traffic and **no
@@ -63,7 +69,7 @@ possibilities, and what each looks like:
 |---|---|---|
 | `webhooksReceived: 0` | Toast never called. Subscription inactive, wrong URL, or the change was never **published** in Toast Web. | Re-check the subscription. Nothing here is broken. |
 | `outcomes.bad_signature > 0` | `TOAST_WEBHOOK_SECRET` does not match the subscription's key. | `npx wrangler secret put TOAST_WEBHOOK_SECRET` |
-| `dryRun: true` | `DRY_RUN` was `"1"`. This was the old default in `wrangler.toml`, and the runbook told you to override it per-deploy — so **any plain `npx wrangler deploy` silently turned messaging off**. | Already fixed: `DRY_RUN = "0"` is now the committed default. |
+| `dryRun: true` | `DRY_RUN` was `"1"`. This was the old default in `wrangler.toml`, and the comment there told you to override it per-deploy — so **any plain `npx wrangler deploy` silently turned messaging off**, for close-outs, decline alerts and the spend recap alike. | Already fixed: `DRY_RUN = "0"` is now the committed default. |
 | `outcomes.send_failed > 0` | Telegram refused. Most likely the group became a supergroup when colleagues were added, which changes the chat id. | Now self-heals: the new id is stored in D1 and reused. `lastTelegramError` says otherwise. |
 
 If it is none of those, `outcomes` shows where each webhook stopped —
@@ -79,7 +85,9 @@ The fastest read is the **next shift**, with the new build deployed.
 ## What changed after the outage
 
 - `DRY_RUN = "0"` is the committed default. Going quiet is now an edit in git,
-  not a flag you have to remember on every deploy.
+  not a flag you have to remember on every deploy. This affects every sender
+  in the worker — close-outs, decline alerts, minimums and the spend recap —
+  all four of which honour `DRY_RUN`.
 - Every webhook is counted in D1 with the reason it stopped; `/health` exposes
   the counters, `/diag?token=…` the last 500 decisions (token-gated, because
   the tail carries guest names and totals).
@@ -130,8 +138,10 @@ The fastest read is the **next shift**, with the new build deployed.
    ```bash
    cd worker
    npx wrangler d1 execute lobby-closeout --remote --file schema.sql
-   npx wrangler secret put DIAG_TOKEN      # any random string
+   # /diag falls back to the MINS_TOKEN you already have, so this is optional:
+   # npx wrangler secret put DIAG_TOKEN
    npx wrangler deploy                     # DRY_RUN=0 is the default now
+   # /tables, /float, /mins and the decline alerts are unchanged by this.
    curl https://lobby-closeout.plain-wood-cd17.workers.dev/health
    ```
 2. **The morning after** — `python3 check_live.py --diag`. That answers why the
@@ -205,6 +215,9 @@ Web / BotFather to make changes.
 | `worker/src/tables.js` | Generated table list — do not hand-edit |
 | `worker/wrangler.toml` | Cloudflare config, D1 binding, cron, log retention |
 | `worker/test_worker.mjs` | `npm test` — 19 cases, stubs D1 and fetch |
+| `worker/src/spend.js` | Live table-spend page. Separate project, same worker |
+| `worker/src/minimums.js` | Table-minimum alerts. Separate project, same worker |
+| `worker/src/declines.js` | Declined-payment alerts, own Telegram group |
 | `check_live.py` | Asks the live `/health` and `/diag` what it has seen |
 | `toast_config_map.py` | Pulls revenue centres / service areas / tables from Toast |
 | `build_mapping.py` | Builds the 14-table list; **fails loudly** if ambiguous |

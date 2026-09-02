@@ -4,13 +4,17 @@ compatibility_date = "2026-08-01"
 
 [vars]
 # Sending is the deployed default ON PURPOSE. This used to be "1", with the
-# runbook telling you to override it on every deploy - so any plain
-# `npx wrangler deploy` silently put the service back into dry run and the
-# messages just stopped, with nothing in the logs that looked like a failure.
+# comment below telling you to override it on every deploy - so any plain
+# `npx wrangler deploy` silently put close-outs, decline alerts and the spend
+# recap back into dry run, with nothing in the logs that looked like a failure.
 # To go quiet, edit this to "1" and deploy, so the silence is in git.
 DRY_RUN = "0"
 
-# One heartbeat line to the group after close each night. Set "0" to stop it.
+DECLINE_ALERT_MIN = "100"   # alert on single declines at or above this
+TOAST_HOST = "https://ws-api.toasttab.com"
+
+# One heartbeat line to the close-out group after close each night. Set "0" to
+# stop it. It is what makes a night of zero webhooks visible.
 NIGHTLY_SUMMARY = "1"
 
 # Set "0" to keep processing webhooks whose Toast-Signature does not verify
@@ -18,22 +22,25 @@ NIGHTLY_SUMMARY = "1"
 # shift instead of dropping the whole night. Put it back to "1" afterwards.
 SIG_ENFORCE = "1"
 
-# Secrets are set separately:
-#   npx wrangler secret put TOAST_WEBHOOK_SECRET
-#   npx wrangler secret put TELEGRAM_BOT_TOKEN
-#   npx wrangler secret put TELEGRAM_CHAT_ID
-#   npx wrangler secret put DIAG_TOKEN     # any random string; enables /diag
+# Secrets are set separately with `npx wrangler secret put NAME`:
+#   TOAST_WEBHOOK_SECRET  TELEGRAM_BOT_TOKEN  TELEGRAM_CHAT_ID
+#   TELEGRAM_DECLINES_CHAT_ID  MINS_TOKEN
+#   DIAG_TOKEN            optional; /diag falls back to MINS_TOKEN
 
 [[d1_databases]]
 binding = "DB"
 database_name = "lobby-closeout"
 database_id = "9765e2f6-bec0-4f85-8143-e0c53f6b279e"
 
-# 10:00 UTC = 5am Chicago (CDT) / 4am (CST) - after the venue has closed out.
-[triggers]
-crons = ["0 10 * * *"]
-
 # Retain logs so a shift can be reviewed afterwards, not only watched live.
 [observability]
 enabled = true
 head_sampling_rate = 1
+
+# Crons are UTC; the handler dispatches on venue-local hour, so DST shifts the
+# wall-clock time by an hour but never sends the wrong job.
+#   10:00 UTC = 05:00 CDT  after the 4am business-date roll: nightly summaries
+# Mid-shift crons were removed: the page is pulled on demand and is always
+# current, so a scheduled push would only add stale duplicates.
+[triggers]
+crons = ["0 10 * * *"]

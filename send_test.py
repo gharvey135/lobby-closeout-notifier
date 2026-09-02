@@ -10,11 +10,6 @@ Replay a synthetic Toast order_updated webhook against the local service.
   python3 send_test.py --no-table      # order with table=null  -> should be filtered
   python3 send_test.py --sig body      # sign body only, not body+timestamp
   python3 send_test.py --sig none      # send a wrong signature -> should 401
-
-Toast documents the signature as HMAC-SHA256(secret, body + timestamp), and
-that is the default here - but a synthetic test that signs the same way we
-verify proves nothing about what Toast really sends. `--sig body` and
-`--sig none` exist so the rejection path can be exercised on purpose.
 """
 import argparse
 import base64
@@ -38,6 +33,10 @@ p.add_argument("--open", action="store_true", help="leave the check OPEN")
 p.add_argument("--bar", action="store_true", help="send a non-bottle order")
 p.add_argument("--split", action="store_true", help="two checks on the order")
 p.add_argument("--reuse-order", default=None, help="reuse an order GUID (dedupe test)")
+p.add_argument("--decline", type=float, default=None,
+               help="add a DENIED payment of this amount")
+p.add_argument("--card", default="VISA", help="card brand for the declined payment")
+p.add_argument("--last4", default="4242", help="last4 for the declined payment")
 p.add_argument("--no-table", action="store_true",
                help="send the order with table=null, as Toast does for orders "
                     "that were never assigned to a table")
@@ -63,8 +62,20 @@ else:
     rc = {"guid": mapping["bottleServiceRevenueCenterGuid"],
           "entityType": "RevenueCenter"}
 
-status = "OPEN" if a.open else "CLOSED"
+status = "OPEN" if (a.open or a.decline is not None) else "CLOSED"
 now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000+0000")
+
+
+def payment(amount, tip, status="CAPTURED", card=None, last4=None):
+    p_ = {
+        "guid": str(uuid.uuid4()), "entityType": "OrderPayment",
+        "amount": amount, "tipAmount": tip, "type": "CREDIT",
+        "paymentStatus": status, "last4Digits": last4 or "4242",
+        "paidDate": None if a.open else now,
+    }
+    if card:
+        p_["cardType"] = card
+    return p_
 
 
 def check(num, amount, tip, tab):
@@ -75,12 +86,9 @@ def check(num, amount, tip, tab):
         "openedDate": now, "closedDate": None if a.open else now,
         "paidDate": None if a.open else now,
         "appliedDiscounts": [], "appliedServiceCharges": [], "selections": [],
-        "payments": [{
-            "guid": str(uuid.uuid4()), "entityType": "OrderPayment",
-            "amount": amount, "tipAmount": tip, "type": "CREDIT",
-            "paymentStatus": "CAPTURED", "last4Digits": "4242",
-            "paidDate": None if a.open else now,
-        }],
+        "payments": ([payment(a.decline, 0.0, "DENIED", a.card, a.last4)]
+                     if a.decline is not None
+                     else [payment(amount, tip, "CAPTURED", "VISA", "4242")]),
     }
 
 
@@ -135,10 +143,13 @@ req = urllib.request.Request(URL, data=body, method="POST", headers={
     "Connection": "close",
 })
 label = "NO-TABLE" if a.no_table else "BAR" if a.bar else a.table
+kind = f"DECLINE ${a.decline:,.2f} {a.card} {a.last4}" if a.decline is not None \
+    else f"status={status} split={a.split}"
+# A rejected signature is the answer, not an error - print the code either way.
 try:
     with urllib.request.urlopen(req, timeout=15) as r:
         code = r.status
 except urllib.error.HTTPError as e:
     code = e.code
-print(f"POST {label} status={status} split={a.split} sig={a.sig} -> HTTP {code}")
+print(f"POST {label} {kind} sig={a.sig} -> HTTP {code}")
 print(f"   order guid: {msg['details']['order']['guid']}")

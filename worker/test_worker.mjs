@@ -9,7 +9,7 @@
  * and DRY_RUN being left on.
  */
 import assert from "node:assert";
-import worker from "./src/worker.js";
+import worker, { nightlyCloseoutHeartbeat } from "./src/worker.js";
 import { TABLES } from "./src/tables.js";
 
 const F3 = Object.entries(TABLES).find(([, n]) => n === "F3")[0];
@@ -55,6 +55,12 @@ function makeDB() {
       return { results: [...state.decisions].reverse().slice(0, args[0] ?? 50) };
     }
     if (sql.includes("DELETE FROM decisions")) return { meta: { changes: 0 } };
+    // Tables owned by the spend page / decline alerter. They ride the same
+    // webhook feed; an empty answer keeps them inert during these tests.
+    if (/\b(decline|table_minimum|min_alert|toast_token|lookup_cache|staff_role|staff_night|spend_cache)\b/
+          .test(sql)) {
+      return { meta: { changes: 0 }, results: [] };
+    }
     throw new Error("unstubbed SQL: " + sql);
   };
   const db = {
@@ -120,7 +126,10 @@ function payload({ table = F3, status = "CLOSED", orderGuid, eventGuid,
 function makeEnv(over = {}) {
   return { DB: makeDB(), TOAST_WEBHOOK_SECRET: SECRET, DRY_RUN: "0",
            SIG_ENFORCE: "1", NIGHTLY_SUMMARY: "1",
-           TELEGRAM_BOT_TOKEN: "tok", TELEGRAM_CHAT_ID: "-5382805662", ...over };
+           TELEGRAM_BOT_TOKEN: "tok", TELEGRAM_CHAT_ID: "-5382805662",
+           // TELEGRAM_DECLINES_CHAT_ID deliberately unset: declines.js then
+           // stays quiet, so every captured message is a close-out.
+           ...over };
 }
 
 const tasks = [];
@@ -314,8 +323,7 @@ await test("/diag is closed unless a token is configured and given", async () =>
 
 await test("the nightly heartbeat calls out a night with no webhooks", async () => {
   const env = makeEnv();
-  await worker.scheduled({}, env, ctx);
-  await settle();
+  await nightlyCloseoutHeartbeat(env);
   assert.equal(telegram.length, 1);
   assert.match(telegram[0].text, /NO WEBHOOKS AT ALL/);
 });
@@ -323,13 +331,11 @@ await test("the nightly heartbeat calls out a night with no webhooks", async () 
 await test("the nightly heartbeat counts only the night just gone", async () => {
   const env = makeEnv();
   await post(env, payload());
-  await worker.scheduled({}, env, ctx);
-  await settle();
+  await nightlyCloseoutHeartbeat(env);
   assert.match(telegram.at(-1).text, /1 Toast webhooks, 1 tables texted/);
 
   telegram = [];
-  await worker.scheduled({}, env, ctx);
-  await settle();
+  await nightlyCloseoutHeartbeat(env);
   assert.match(telegram.at(-1).text, /0 Toast webhooks, 0 tables texted/,
                "yesterday's numbers must not carry over");
 });
