@@ -78,29 +78,24 @@ async function servers(env) {
 }
 
 /**
- * Who worked as a Server that night with no sales of their own. That is the
- * float's signature: clocked into the server job, but every dollar they touch
- * belongs to somebody else's table.
+ * Who counts as the float is a staffing fact, not something in the order data.
+ * On 20260829 the float was Maddie, who had her own table and assisted one
+ * other; a colleague with zero sales assisted a single table and was not the
+ * float. Nothing in Toast separates those two cases, so it is declared here
+ * rather than guessed. Set with:
+ *   INSERT INTO staff_role (name, role) VALUES ('Maddietaubin Taubin','float')
+ *     ON CONFLICT(name) DO UPDATE SET role=excluded.role;
+ * Use role 'never' for anyone who should never be labelled one.
  */
-async function floats(env, date) {
-  const token = await toastToken(env);
-  const head = { Authorization: `Bearer ${token}`,
-                 "Toast-Restaurant-External-ID": env.TOAST_RESTAURANT_GUID };
-  const [jr, tr] = await Promise.all([
-    fetch(`${env.TOAST_HOST}/labor/v1/jobs`, { headers: head }),
-    fetch(`${env.TOAST_HOST}/labor/v1/timeEntries?businessDate=${date}`, { headers: head }),
-  ]);
-  if (!jr.ok || !tr.ok) return new Set();
-  const serverJobs = new Set((await jr.json())
-    .filter((j) => /server/i.test(j.title ?? "")).map((j) => j.guid));
-  const out = new Set();
-  for (const t of await tr.json()) {
-    if (t.deleted) continue;
-    if (!serverJobs.has(t.jobReference?.guid)) continue;
-    const sales = (t.nonCashSales ?? 0) + (t.cashSales ?? 0);
-    if (sales === 0 && t.employeeReference?.guid) out.add(t.employeeReference.guid);
+async function declaredFloats(env) {
+  const { results } = await env.DB.prepare(
+    "SELECT name, role FROM staff_role").all();
+  const floats = new Set(), never = new Set();
+  for (const r of results ?? []) {
+    if (r.role === "float") floats.add(r.name);
+    else if (r.role === "never") never.add(r.name);
   }
-  return out;
+  return { floats, never };
 }
 
 async function fetchOrders(env, date) {
@@ -240,15 +235,16 @@ export function aggregate(orders, staff = {}) {
 
 export async function liveSpend(env, date = businessDate()) {
   const staff = await servers(env);
-  const [orders, floatGuids] = await Promise.all([
+  const [orders, roles] = await Promise.all([
     fetchOrders(env, date),
-    floats(env, date).catch(() => new Set()),   // labor data is a nicety
+    declaredFloats(env).catch(() => ({ floats: new Set(), never: new Set() })),
   ]);
-  const floatNames = new Set([...floatGuids].map((g) => staff[g]).filter(Boolean));
   const rows = aggregate(orders, staff);
-  for (const r of rows)
-    r.assistedFloat = [...(r.assisted ?? [])].some((n) => floatNames.has(n));
-  return { date, rows, orderCount: orders.length, floats: [...floatNames] };
+  for (const r of rows) {
+    const everyone = [...r.servers, ...r.assisted];
+    r.floats = everyone.filter((n) => roles.floats.has(n) && !roles.never.has(n));
+  }
+  return { date, rows, orderCount: orders.length, floats: [...roles.floats] };
 }
 
 const hhmm = (ms) => ms ? new Intl.DateTimeFormat("en-US", {
@@ -283,13 +279,13 @@ export function renderText(s) {
   for (const r of s.rows) {
     lines.push(`${r.table}${r.guest ? ` ${r.guest}` : ""}` +
                `${r.seatingCount > 1 ? ` (${r.seating}/${r.seatingCount})` : ""}` +
-               `  $${money(r.itemSales)}  ${hhmm(r.firstRing)}-` +
+               `  $${money(r.subtotal)}  ${hhmm(r.firstRing)}-` +
                `${r.closedAt ? hhmm(r.closedAt) : "open"}` +
                `  ord#${r.orders.join(",#")}/chk#${r.checks.join(",#")}` +
                (r.servers.size ? `  ${[...r.servers][0]}` : "") +
                (r.assisted?.size ? ` + ${[...r.assisted].join(", ")}` : ""));
   }
-  lines.push(`\nTotal $${money(s.rows.reduce((a, r) => a + r.itemSales, 0))}`);
+  lines.push(`\nTotal $${money(s.rows.reduce((a, r) => a + r.subtotal, 0))}`);
   return lines.join("\n");
 }
 
@@ -298,7 +294,7 @@ export function renderHTML(s, { refresh = 60 } = {}) {
   const when = new Intl.DateTimeFormat("en-US", {
     timeZone: VENUE_TZ, hour: "numeric", minute: "2-digit", second: "2-digit",
   }).format(new Date());
-  const total = s.rows.reduce((a, r) => a + r.itemSales, 0);
+  const total = s.rows.reduce((a, r) => a + r.subtotal, 0);
 
   // YYYYMMDD -> YYYY-MM-DD for the native date picker, and a friendly label.
   const iso = `${s.date.slice(0, 4)}-${s.date.slice(4, 6)}-${s.date.slice(6, 8)}`;
@@ -316,16 +312,19 @@ export function renderHTML(s, { refresh = 60 } = {}) {
       <header><h2>${esc(r.table)}${r.guest
         ? `<span class="guest">${esc(r.guest)}</span>` : ""}${r.seatingCount > 1
         ? `<span class="seat">seating ${r.seating} of ${r.seatingCount}</span>` : ""}</h2>
-        <div class="amt">$${money(r.itemSales)}</div></header>
-      <div class="srv">${esc([...r.servers].join(", ") || "no server")}${
-        r.assisted?.size ? `<span class="asst">+ ${esc([...r.assisted].join(", "))}${
-          r.assistedFloat ? " (float)" : ""}</span>` : ""}
+        <div class="amt">$${money(r.subtotal)}</div></header>
+      <div class="srv">${esc([...r.servers].map((n) =>
+        r.floats?.includes(n) ? `${n} (float)` : n).join(", ") || "no server")}${
+        r.assisted?.size ? `<span class="asst">+ ${esc([...r.assisted].map((n) =>
+          r.floats?.includes(n) ? `${n} (float)` : n).join(", "))}</span>` : ""}
         ${r.open ? '<span class="badge">OPEN</span>' : ""}</div>
       <div class="meta">${span} &middot; order${r.orders.length > 1 ? "s" : ""} #${esc(r.orders.join(", #"))}
         &middot; check${r.checks.length > 1 ? "s" : ""} #${esc(r.checks.join(", #"))}</div>
       <ul class="items">${items || "<li><span>nothing rung</span></li>"}</ul>
-      <div class="sub">tax $${money(r.tax)} &middot; svc $${money(r.serviceCharge)}
-        &middot; tips $${money(r.tips)} &middot; collected $${money(r.paid + r.tips)}</div>
+      <div class="sub">products $${money(r.itemSales)}${r.surcharge
+        ? ` &middot; card surcharge $${money(r.surcharge)}` : ""} &middot;
+        tax $${money(r.tax)} &middot; svc $${money(r.serviceCharge)} &middot;
+        tips $${money(r.tips)} &middot; collected $${money(r.paid + r.tips)}</div>
     </article>`;
   }).join("");
 
@@ -428,11 +427,11 @@ export async function nightlySpendSummary(env) {
     console.log(`spend: no tables on ${date}`);
     return;
   }
-  const total = s.rows.reduce((a, x) => a + x.itemSales, 0);
+  const total = s.rows.reduce((a, x) => a + x.subtotal, 0);
   const body = [`TABLE SPEND - ${date}`, ""]
     .concat(s.rows.map((x) =>
       `${x.table}${x.seatingCount > 1 ? ` (${x.seating}/${x.seatingCount})` : ""}` +
-      `  $${money(x.itemSales)}  ${hhmm(x.firstRing)}-` +
+      `  $${money(x.subtotal)}  ${hhmm(x.firstRing)}-` +
       `${x.closedAt ? hhmm(x.closedAt) : "open"}` +
       (x.servers.size ? `  ${[...x.servers][0]}` : "")))
     .concat(["", `${s.rows.length} seatings   $${money(total)}`]).join("\n");

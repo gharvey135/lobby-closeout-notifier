@@ -51,3 +51,10 @@ CREATE TABLE IF NOT EXISTS lookup_cache (
   payload TEXT,
   at      TEXT
 );
+
+-- Who is a float on a given night is a staffing fact, not something the order
+-- data reveals. role: 'float' to label them, 'never' to exclude them.
+CREATE TABLE IF NOT EXISTS staff_role (
+  name TEXT PRIMARY KEY,
+  role TEXT NOT NULL
+);
