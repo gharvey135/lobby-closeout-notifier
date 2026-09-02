@@ -120,80 +120,122 @@ async function fetchOrders(env, date) {
 }
 
 /**
- * One row per SEATING, not per table. A table that closes out and is resold
- * later the same night is two different parties with two different tabs, and
- * merging them would misreport both. Toast opens a new order for each seating,
- * so an order is the seating; its checks are that party's tabs.
+ * One row per SEATING, not per table and not per order.
+ *
+ * Two rules, and the difference between them is time:
+ *  - Orders on the same table whose windows OVERLAP are the same party. A
+ *    float ringing a bottle for an occupied table creates her own order, and
+ *    that money belongs to the party already sitting there.
+ *  - Orders that are SEQUENTIAL are a resell. The table closed out and someone
+ *    new sat down, so it is a separate seating with its own spend.
+ *
+ * A table still open has no end, so anything rung after it joins that party.
  */
+function orderRecord(o, staff, table) {
+  const checks = (o.checks ?? []).filter((c) => !c.voided && !c.deleted);
+  if (!checks.length) return null;
+
+  const r = { table, orders: [String(o.displayNumber ?? "")], orderGuids: [o.guid],
+              checks: [], checkGuids: [], guest: "", itemSales: 0, surcharge: 0,
+              subtotal: 0, serviceCharge: 0, tax: 0, tips: 0, paid: 0, open: 0,
+              servers: new Set(), assisted: new Set(), items: new Map(),
+              firstRing: null, closedAt: null,
+              openedAt: Date.parse(o.openedDate ?? 0) || null };
+
+  const serverGuid = o.server?.guid ?? null;
+  const nm = staff[serverGuid];
+  if (nm) r.servers.add(nm);
+
+  let allClosed = true, lastClose = 0;
+  for (const c of checks) {
+    r.checks.push(String(c.displayNumber));
+    r.checkGuids.push(c.guid);
+    if (!r.guest && c.tabName) r.guest = guestFromTab(c.tabName, table);
+    if (c.paymentStatus === "OPEN") { r.open++; allClosed = false; }
+    r.subtotal += c.amount ?? 0;
+    r.tax += c.taxAmount ?? 0;
+
+    const cc = Date.parse(c.closedDate ?? 0);
+    if (cc) lastClose = Math.max(lastClose, cc); else allClosed = false;
+
+    for (const sel of c.selections ?? []) {
+      if (sel.voided || sel.deleted) continue;
+      r.itemSales += sel.price ?? 0;
+      const t = Date.parse(sel.createdDate ?? 0);
+      if (t && (!r.firstRing || t < r.firstRing)) r.firstRing = t;
+      const k = sel.displayName ?? "(unnamed)";
+      const cur = r.items.get(k) ?? { qty: 0, amount: 0 };
+      cur.qty += sel.quantity ?? 0;
+      cur.amount += sel.price ?? 0;
+      r.items.set(k, cur);
+    }
+    for (const sc of c.appliedServiceCharges ?? []) {
+      if (sc.gratuity) r.serviceCharge += sc.chargeAmount ?? 0;
+      else r.surcharge += sc.chargeAmount ?? 0;    // already inside c.amount
+    }
+    // Toast records who opened the check and who took each payment. Where that
+    // is not the assigned server, someone else worked the tab.
+    const ob = c.openedBy?.guid;
+    if (ob && ob !== serverGuid && staff[ob]) r.assisted.add(staff[ob]);
+    for (const p of c.payments ?? []) {
+      if (!VALID_PAYMENT.has(p.paymentStatus)) continue;
+      r.tips += p.tipAmount ?? 0;
+      r.paid += p.amount ?? 0;
+      const pg = p.server?.guid;
+      if (pg && pg !== serverGuid && staff[pg]) r.assisted.add(staff[pg]);
+    }
+  }
+  if (!r.firstRing) r.firstRing = r.openedAt;
+  r.closedAt = allClosed && lastClose ? lastClose : null;
+  return r;
+}
+
+/** Fold b into a. a keeps its server as primary; b's server becomes an assist. */
+function mergeInto(a, b) {
+  a.orders.push(...b.orders);
+  a.orderGuids.push(...b.orderGuids);
+  a.checks.push(...b.checks);
+  a.checkGuids.push(...b.checkGuids);
+  if (!a.guest && b.guest) a.guest = b.guest;
+  for (const k of ["itemSales", "surcharge", "subtotal", "serviceCharge",
+                   "tax", "tips", "paid", "open"]) a[k] += b[k];
+  for (const [k, v] of b.items) {
+    const cur = a.items.get(k) ?? { qty: 0, amount: 0 };
+    cur.qty += v.qty; cur.amount += v.amount;
+    a.items.set(k, cur);
+  }
+  for (const n of b.servers) if (!a.servers.has(n)) a.assisted.add(n);
+  for (const n of b.assisted) if (!a.servers.has(n)) a.assisted.add(n);
+  if (b.firstRing && (!a.firstRing || b.firstRing < a.firstRing)) a.firstRing = b.firstRing;
+  // The seating is only closed once every order in it is closed.
+  a.closedAt = (a.closedAt && b.closedAt) ? Math.max(a.closedAt, b.closedAt) : null;
+}
+
 export function aggregate(orders, staff = {}) {
-  const seatings = [];
+  const byTable = new Map();
   for (const o of orders) {
     if (o.voided || o.deleted) continue;
     const table = TABLES[o.table?.guid];
     if (!table) continue;
-
-    const checks = (o.checks ?? []).filter((c) => !c.voided && !c.deleted);
-    if (!checks.length) continue;
-
-    const r = { table, order: String(o.displayNumber ?? ""), orderGuid: o.guid,
-                checkGuids: [], guest: "", itemSales: 0,
-                surcharge: 0, subtotal: 0, serviceCharge: 0, tax: 0, tips: 0,
-                paid: 0, checks: [], open: 0, servers: new Set(),
-                items: new Map(), firstRing: null, closedAt: null,
-                openedAt: Date.parse(o.openedDate ?? 0) || null };
-    r.serverGuid = o.server?.guid ?? null;
-    const nm = staff[o.server?.guid];
-    if (nm) r.servers.add(nm);
-    r.assisted = new Set();      // anyone else Toast recorded on this seating
-
-    let allClosed = true, lastClose = 0;
-    for (const c of checks) {
-      r.checks.push(String(c.displayNumber));
-      r.checkGuids.push(c.guid);
-      if (!r.guest && c.tabName) r.guest = guestFromTab(c.tabName, table);
-      if (c.paymentStatus === "OPEN") { r.open++; allClosed = false; }
-      r.subtotal += c.amount ?? 0;
-      r.tax += c.taxAmount ?? 0;
-
-      const cc = Date.parse(c.closedDate ?? 0);
-      if (cc) lastClose = Math.max(lastClose, cc); else allClosed = false;
-
-      for (const s of c.selections ?? []) {
-        if (s.voided || s.deleted) continue;
-        r.itemSales += s.price ?? 0;
-        const t = Date.parse(s.createdDate ?? 0);
-        if (t && (!r.firstRing || t < r.firstRing)) r.firstRing = t;
-        const k = s.displayName ?? "(unnamed)";
-        const cur = r.items.get(k) ?? { qty: 0, amount: 0 };
-        cur.qty += s.quantity ?? 0;
-        cur.amount += s.price ?? 0;
-        r.items.set(k, cur);
-      }
-      for (const sc of c.appliedServiceCharges ?? []) {
-        if (sc.gratuity) r.serviceCharge += sc.chargeAmount ?? 0;
-        else r.surcharge += sc.chargeAmount ?? 0;   // already inside c.amount
-      }
-      // Toast records who opened the check and who took each payment. When
-      // that is not the assigned server, someone else worked the table --
-      // usually the float. Individual ITEMS carry no employee reference, so
-      // this is who touched the tab, not who rang a specific bottle.
-      const ob = c.openedBy?.guid;
-      if (ob && ob !== r.serverGuid && staff[ob]) r.assisted.add(staff[ob]);
-      for (const p of c.payments ?? []) {
-        if (!VALID_PAYMENT.has(p.paymentStatus)) continue;
-        r.tips += p.tipAmount ?? 0;
-        r.paid += p.amount ?? 0;
-        const pg = p.server?.guid;
-        if (pg && pg !== r.serverGuid && staff[pg]) r.assisted.add(staff[pg]);
-      }
-    }
-    if (!r.firstRing) r.firstRing = r.openedAt;
-    r.closedAt = allClosed && lastClose ? lastClose : null;
-    seatings.push(r);
+    const rec = orderRecord(o, staff, table);
+    if (!rec) continue;
+    if (!byTable.has(table)) byTable.set(table, []);
+    byTable.get(table).push(rec);
   }
 
-  // Number the seatings on any table that turned over, so a second party is
-  // never mistaken for the first.
+  const seatings = [];
+  for (const [, recs] of byTable) {
+    recs.sort((a, b) => (a.openedAt ?? 0) - (b.openedAt ?? 0));
+    let cur = null;
+    for (const rec of recs) {
+      // An open seating has no end, so a later order joins it.
+      const overlaps = cur && (cur.closedAt === null ||
+                               (rec.openedAt ?? 0) <= cur.closedAt);
+      if (overlaps) mergeInto(cur, rec);
+      else { cur = rec; seatings.push(cur); }
+    }
+  }
+
   const counts = new Map();
   for (const r of seatings) counts.set(r.table, (counts.get(r.table) ?? 0) + 1);
   const seen = new Map();
@@ -255,7 +297,7 @@ export function renderText(s) {
                `${r.seatingCount > 1 ? ` (${r.seating}/${r.seatingCount})` : ""}` +
                `  $${money(r.itemSales)}  ${hhmm(r.firstRing)}-` +
                `${r.closedAt ? hhmm(r.closedAt) : "open"}` +
-               `  ord#${r.order}/chk#${r.checks.join(",#")}` +
+               `  ord#${r.orders.join(",#")}/chk#${r.checks.join(",#")}` +
                (r.servers.size ? `  ${[...r.servers][0]}` : "") +
                (r.assisted?.size ? ` + ${[...r.assisted].join(", ")}` : ""));
   }
@@ -291,8 +333,8 @@ export function renderHTML(s, { refresh = 60 } = {}) {
         r.assisted?.size ? `<span class="asst">+ ${esc([...r.assisted].join(", "))}${
           r.assistedFloat ? " (float)" : ""}</span>` : ""}
         ${r.open ? '<span class="badge">OPEN</span>' : ""}</div>
-      <div class="meta">${span} &middot; order #${esc(r.order)} &middot;
-        check${r.checks.length > 1 ? "s" : ""} #${esc(r.checks.join(", #"))}</div>
+      <div class="meta">${span} &middot; order${r.orders.length > 1 ? "s" : ""} #${esc(r.orders.join(", #"))}
+        &middot; check${r.checks.length > 1 ? "s" : ""} #${esc(r.checks.join(", #"))}</div>
       <ul class="items">${items || "<li><span>nothing rung</span></li>"}</ul>
       <div class="sub">tax $${money(r.tax)} &middot; svc $${money(r.serviceCharge)}
         &middot; tips $${money(r.tips)} &middot; collected $${money(r.paid + r.tips)}</div>
