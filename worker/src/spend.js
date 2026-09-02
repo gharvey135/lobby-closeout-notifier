@@ -55,10 +55,12 @@ async function toastToken(env) {
 }
 
 /** Employee GUID -> name. Cached in D1; staff change rarely. */
-async function servers(env) {
-  const row = await env.DB.prepare(
-    "SELECT payload, at FROM lookup_cache WHERE name='employees'").first();
-  if (row && Date.now() - Number(row.at) < 86400_000) return JSON.parse(row.payload);
+async function servers(env, { force = false } = {}) {
+  if (!force) {
+    const row = await env.DB.prepare(
+      "SELECT payload, at FROM lookup_cache WHERE name='employees'").first();
+    if (row && Date.now() - Number(row.at) < 86400_000) return JSON.parse(row.payload);
+  }
 
   const token = await toastToken(env);
   const r = await fetch(`${env.TOAST_HOST}/labor/v1/employees`, {
@@ -297,7 +299,7 @@ export async function liveSpend(env, date = businessDate(), opts = {}) {
     const hit = await cached(env, date).catch(() => null);
     if (hit) return hit;
   }
-  const staff = await servers(env);
+  let staff = await servers(env);
   let orders, roles;
   try {
     [orders, roles] = await Promise.all([
@@ -314,6 +316,17 @@ export async function liveSpend(env, date = businessDate(), opts = {}) {
     }
     throw e;
   }
+  // Someone hired since the employee list was last cached would otherwise
+  // show as "no server". An unknown guid on a table forces a refresh.
+  const unknown = orders.some((o) => {
+    if (!TABLES[o.table?.guid] || o.voided || o.deleted) return false;
+    return o.server?.guid && !staff[o.server.guid];
+  });
+  if (unknown) {
+    const fresh = await servers(env, { force: true }).catch(() => null);
+    if (fresh) staff = fresh;
+  }
+
   const rows = aggregate(orders, staff);
   for (const r of rows) {
     const everyone = [...r.servers, ...r.assisted];
@@ -392,11 +405,11 @@ export function renderHTML(s, { refresh = 60 } = {}) {
         ? `<span class="guest">${esc(r.guest)}</span>` : ""}${r.seatingCount > 1
         ? `<span class="seat">seating ${r.seating} of ${r.seatingCount}</span>` : ""}</h2>
         <div class="amt">$${money(r.subtotal)}</div></header>
-      <div class="srv">${esc([...r.servers].map((n) =>
+      <div class="srv"><span>${esc([...r.servers].map((n) =>
         r.floats?.includes(n) ? `${n} (float)` : n).join(", ") || "no server")}${
         r.assisted?.size ? `<span class="asst">+ ${esc([...r.assisted].map((n) =>
           r.floats?.includes(n) ? `${n} (float)` : n).join(", "))}</span>` : ""}
-        ${r.open ? '<span class="badge">OPEN</span>' : ""}</div>
+        ${r.open ? '<span class="badge">OPEN</span>' : ""}</span><span class="lbl">subtotal</span></div>
       <div class="meta">${span} &middot; order${r.orders.length > 1 ? "s" : ""} #${esc(r.orders.join(", #"))}
         &middot; check${r.checks.length > 1 ? "s" : ""} #${esc(r.checks.join(", #"))}</div>
       <ul class="items">${items || "<li><span>nothing rung</span></li>"}</ul>
@@ -448,7 +461,10 @@ export function renderHTML(s, { refresh = 60 } = {}) {
   .seat{font-size:.7rem;font-weight:700;letter-spacing:.04em;color:#000;
         background:var(--dim);border-radius:5px;padding:.1rem .4rem}
   .amt{font-size:1.65rem;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
-  .srv{margin:.35rem 0 .1rem;font-size:1rem;font-weight:600;color:var(--fg)}
+  .srv{margin:.35rem 0 .1rem;font-size:1rem;font-weight:600;color:var(--fg);
+       display:flex;justify-content:space-between;align-items:baseline;gap:1rem}
+  .lbl{font-size:.7rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase;
+       color:var(--dim);flex:none}
   .asst{margin-left:.45rem;font-weight:600;font-size:.85rem;color:var(--accent)}
   .meta{color:var(--dim);font-size:.8rem;margin-bottom:.55rem}
   .badge{background:var(--warn);color:#000;border-radius:5px;padding:.05rem .4rem;
