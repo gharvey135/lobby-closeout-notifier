@@ -339,23 +339,46 @@ const inWindow = (h, from, to) => (from <= to ? h >= from && h < to
                                               : h >= from || h < to);
 
 /**
+ * Record why a poll did nothing.
+ *
+ * A poll that returns early used to write nothing at all, so "the cron never
+ * fired" and "the cron fired and skipped" were the same silence from outside -
+ * exactly the blind spot this whole service exists to remove.
+ */
+async function skipPoll(env, why) {
+  console.log("poll skipped:", why);
+  await record(env, { bump: ["polls_skipped"],
+                      set: { last_poll_skip: why,
+                             last_poll_skip_at: new Date().toISOString() } });
+  return { skipped: why };
+}
+
+const TOAST_CREDS = ["TOAST_CLIENT_ID", "TOAST_CLIENT_SECRET",
+                     "TOAST_RESTAURANT_GUID"];
+
+/**
  * Ask Toast what changed since we last looked.
  *
  * Runs every minute during service. Whatever the webhook already announced is
  * claimed in `notified`, so this only ever speaks for what the webhook missed
  * - and if the webhook is not arriving at all, this is the whole service.
  */
-export async function poll(env) {
-  if (env.POLL_ENABLED === "0") return { skipped: "disabled" };
-  if (!env.TOAST_CLIENT_ID || !env.TOAST_CLIENT_SECRET || !env.TOAST_RESTAURANT_GUID) {
-    console.warn("poll: Toast API credentials not set - safety net is OFF");
-    return { skipped: "no credentials" };
+export async function poll(env, { force = false } = {}) {
+  if (env.POLL_ENABLED === "0") return skipPoll(env, "POLL_ENABLED=0");
+
+  // Name the missing secret. "no credentials" sent us hunting through all
+  // three last time; the operator should be told which one.
+  const missing = TOAST_CREDS.filter((k) => !env[k]);
+  if (missing.length) {
+    return skipPoll(env, `missing secrets: ${missing.join(", ")}`);
   }
 
   const h = venueHour(env);
   const from = Number(env.POLL_FROM_HOUR ?? 18);
   const to = Number(env.POLL_TO_HOUR ?? 6);
-  if (!inWindow(h, from, to)) return { skipped: `venue hour ${h} outside ${from}-${to}` };
+  if (!force && !inWindow(h, from, to)) {
+    return skipPoll(env, `venue hour ${h} outside ${from}-${to}`);
+  }
 
   const m = await readMeta(env);
   const end = new Date();
@@ -452,15 +475,22 @@ export default {
   async scheduled(event, env, ctx) {
     // One cron, every minute. The poll returns immediately outside venue
     // hours; the heartbeat runs once, on the first tick of the 5am hour.
-    const jobs = [["poll", poll(env)]];
-    if (venueHour(env) === 5 && new Date().getUTCMinutes() < 1) {
-      jobs.push(["heartbeat", nightlyHeartbeat(env)]);
-    }
-    ctx.waitUntil(Promise.allSettled(jobs.map(([, p]) => p)).then((rs) =>
+    ctx.waitUntil((async () => {
+      // Mark the tick FIRST, before anything can skip. "cron_ticks: 0" is then
+      // proof the schedule itself is not firing, rather than a guess.
+      await record(env, { bump: ["cron_ticks"],
+                          set: { last_cron_at: new Date().toISOString() } });
+
+      const jobs = [["poll", poll(env)]];
+      if (venueHour(env) === 5 && new Date().getUTCMinutes() < 1) {
+        jobs.push(["heartbeat", nightlyHeartbeat(env)]);
+      }
+      const rs = await Promise.allSettled(jobs.map(([, p]) => p));
       rs.forEach((r, i) => {
         if (r.status === "rejected")
           console.error(`${jobs[i][0]}:`, r.reason?.stack ?? r.reason);
-      })));
+      });
+    })().catch((e) => console.error("scheduled:", e.stack)));
   },
 
   async fetch(request, env, ctx) {
@@ -473,7 +503,14 @@ export default {
         service: "lobby-closeout-notify",
         tables: Object.keys(TABLES).length,
         dryRun: env.DRY_RUN === "1",
-        pollEnabled: env.POLL_ENABLED !== "0" && Boolean(env.TOAST_CLIENT_ID),
+        pollEnabled: env.POLL_ENABLED !== "0" &&
+                     TOAST_CREDS.every((k) => Boolean(env[k])),
+        missingSecrets: TOAST_CREDS.filter((k) => !env[k]),
+        cronTicks: Number(m.cron_ticks ?? 0),
+        lastCronAt: m.last_cron_at ?? null,
+        pollsRun: Number(m.polls_run ?? 0),
+        pollsSkipped: Number(m.polls_skipped ?? 0),
+        lastPollSkip: m.last_poll_skip ?? null,
         signatureEnforced: Boolean(env.TOAST_WEBHOOK_SECRET) && env.SIG_ENFORCE !== "0",
         signatureScheme: m.signature_scheme ?? null,
         chatId: m.chat_id ?? env.TELEGRAM_CHAT_ID ?? null,
@@ -488,6 +525,17 @@ export default {
           .filter(([k]) => k.startsWith("outcome_"))
           .map(([k, v]) => [k.slice(8), Number(v)])),
       });
+    }
+
+    // Run the poll now and return what it did. Same token as /diag, because
+    // it can cause real messages to be sent. `force=1` ignores the venue-hours
+    // window so the Toast credentials can be tested at any time of day.
+    if (request.method === "GET" && url.pathname === "/poll") {
+      if (!env.DIAG_TOKEN || url.searchParams.get("token") !== env.DIAG_TOKEN) {
+        return new Response("Not found", { status: 404 });
+      }
+      const r = await poll(env, { force: url.searchParams.get("force") === "1" });
+      return Response.json(r);
     }
 
     // The decision tail carries guest names and table totals, so it is not

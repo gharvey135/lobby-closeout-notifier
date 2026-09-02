@@ -317,11 +317,48 @@ await test("the poll stays out of Toast outside venue hours", async () => {
   assert.equal(telegram.length, 0);
 });
 
-await test("the poll is off, loudly, without Toast API credentials", async () => {
-  const env = makeEnv({ TOAST_CLIENT_ID: "" });
+await test("a missing secret is named, not just 'no credentials'", async () => {
+  const env = makeEnv({ TOAST_CLIENT_SECRET: "" });
   const r = await at(IN_SERVICE, () => poll(env));
-  assert.equal(r.skipped, "no credentials");
+  assert.match(r.skipped, /TOAST_CLIENT_SECRET/,
+               "say WHICH secret is missing - hunting through three cost us an evening");
   assert.equal(toastCalls.length, 0);
+  assert.equal(env.DB._state.meta.get("last_poll_skip"), r.skipped);
+});
+
+await test("every skip leaves a trace, so a silent cron is distinguishable", async () => {
+  const env = makeEnv();
+  // Daytime: the poll correctly does nothing - but must still say so.
+  await at(new Date("2026-08-29T15:00:00Z"), () => poll(env));
+  assert.equal(env.DB._state.meta.get("polls_skipped"), "1");
+  assert.match(env.DB._state.meta.get("last_poll_skip"), /outside/);
+});
+
+await test("a cron tick is recorded before anything can skip it", async () => {
+  const env = makeEnv();
+  await at(new Date("2026-08-29T15:00:00Z"), async () => {
+    await worker.scheduled({}, env, ctx);
+    await settle();
+  });
+  assert.equal(env.DB._state.meta.get("cron_ticks"), "1",
+               "cron_ticks:0 must mean the schedule is not firing, nothing else");
+  assert.ok(env.DB._state.meta.get("last_cron_at"));
+});
+
+await test("/poll?force=1 runs the poll on demand, ignoring venue hours", async () => {
+  const env = makeEnv({ DIAG_TOKEN: "s3cret" });
+  toastOrders = [order()];
+  const r = await at(new Date("2026-08-29T15:00:00Z"), () => worker.fetch(
+    new Request("https://x/poll?token=s3cret&force=1"), env, ctx));
+  assert.equal((await r.json()).considered, 1, "daytime, but forced");
+  assert.equal(telegram.length, 1);
+});
+
+await test("/poll is closed without the right token", async () => {
+  const env = makeEnv({ DIAG_TOKEN: "s3cret" });
+  assert.equal((await worker.fetch(new Request("https://x/poll"), env, ctx)).status, 404);
+  assert.equal((await worker.fetch(
+    new Request("https://x/poll?token=wrong"), env, ctx)).status, 404);
 });
 
 await test("a failed poll keeps its cursor so nothing is skipped", async () => {
@@ -383,6 +420,8 @@ await test("/health separates webhook deliveries from poll deliveries", async ()
   assert.equal(h.sentViaWebhook, 1);
   assert.equal(h.sentViaPoll, 0);
   assert.equal(h.pollEnabled, true);
+  assert.deepEqual(h.missingSecrets, []);
+  assert.equal(h.cronTicks, 0, "no cron has fired in this test");
 });
 
 await test("/diag is closed unless a token is configured and given", async () => {
