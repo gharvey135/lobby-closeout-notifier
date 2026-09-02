@@ -37,44 +37,81 @@ notifier. Deploy with the flag:
 npx wrangler deploy --var DRY_RUN:0
 ```
 
-## The page
+## Using it
 
-Bookmark this on your phone — **Share → Add to Home Screen** gives it an icon
-and opens it without browser chrome:
+Open the link. That is the whole routine.
 
+```bash
+echo "https://lobby-closeout.plain-wood-cd17.workers.dev/tables?key=$(tr -d '\n' < ~/.toast-tablelist/mins_token)"
 ```
-https://lobby-closeout.plain-wood-cd17.workers.dev/tables?key=<MINS_TOKEN>
+
+Bookmark it, then **Share -> Add to Home Screen**.
+
+- It works out tonight's business date itself. Do not set the date.
+- It reloads every 60 seconds; behind that is a 60-second snapshot, so the
+  figure is at most about two minutes old. The timestamp says exactly.
+  `&fresh=1` forces a live pull.
+- Runs on Cloudflare. Your laptop can be closed.
+- The date arrows and the tappable date are for looking back at a past night.
+- Table and staff filters persist until you change them.
+
+## What each card shows
+
+Table, guest name (when the server typed one into the tab), the SUBTOTAL,
+the server, anyone else who worked the tab, first-ring and close times,
+order and check numbers, every item, then tax / service charge / tips /
+collected.
+
+- **Amber border** = a check is still open, so the total can still grow.
+- **seating 1 of 2** = the table was resold. Separate parties, never combined.
+- **(float)** = worked tables that were not their own. Inferred, no setup.
+- **card not run yet** = the subtotal excludes the card surcharge until the
+  card is settled, so it rises by roughly 3.6% at payment.
+
+## Accuracy
+
+Subtotals are Toast's `check.amount`, so every row ties to Toast Web.
+Verified against all 1,006 orders on 20260829: DJ4 $1,755.47, night total
+$11,319.72. Server attribution reproduces Toast's own per-server sales in
+`/labor/v1/timeEntries` for 11 of 12 servers to the penny.
+
+Excluded: voided and deleted orders and checks, denied and voided payments.
+Split bills are summed into one seating and labelled.
+
+## Known limits
+
+- A bottle rung with **no table** is invisible -- there is nothing to credit
+  it to. One occurred on 20260829: check 654, a $350 Lalo Silver under the
+  Bar revenue centre.
+- An individual item cannot be attributed to whoever rang it. Toast records
+  no employee on line items (`createdByClientName` is "TOAST" on all 1,457
+  items that night). The float appears when she opens a check, takes a
+  payment, or rings her own order -- not if she only adds to an open check.
+- A resell is detected when a new check opens after every earlier one closed.
+  A tab left open past the next party arriving would merge the two.
+
+## Changing things
+
+Hide someone from tables entirely (managers):
+
+```bash
+npx wrangler d1 execute lobby-closeout --remote --command \
+  "INSERT INTO staff_role (name, role) VALUES ('Their Name','never')
+   ON CONFLICT(name) DO UPDATE SET role=excluded.role"
 ```
 
-Every load pulls the full business date fresh from Toast (~2-4 seconds) and
-recomputes from scratch, so nothing is ever stale. The page also refreshes
-itself every 60 seconds while it is open, and there is a Refresh button.
+Force a specific float for one night, overriding the inference:
 
-Each table card shows spend, server, guests, check numbers, every item rung,
-and tax / service charge / tips / total collected. Cards outlined in amber
-have an open check, so the total can still grow.
+```bash
+npx wrangler d1 execute lobby-closeout --remote --command \
+  "INSERT INTO staff_night (business_date, name, role)
+   VALUES ('20260903','Her Name','float')
+   ON CONFLICT(business_date,name) DO UPDATE SET role='float'"
+```
 
-| Add to the URL | Effect |
-|---|---|
-| `&date=20260829` | look at a past night |
-| `&refresh=30` | auto-refresh every 30s instead of 60 |
-| `&format=text` | plain text instead of the page |
-| `&format=json` | raw JSON |
-| `&push=1` | also send it to the Telegram group |
+Redeploy after code changes -- **always with the flag**, or the closeout
+notifier goes silent:
 
-`&push=1` is how you get a Telegram message on demand, without a scheduled
-push cluttering the group all night.
-
-## What counts as spend
-
-Item sales — products only, pre-tax, pre-surcharge, pre-service-charge.
-
-Toast's `check.amount` is **not** this: it is item sales plus the Credit Card
-Surcharge, verified against every check on 20260829. DJ1's $1,062.82 in Toast
-Web is $1,025.00 of bottles plus $37.82 of surcharge. A card surcharge is not
-something the party ordered, so the page reports $1,025.00.
-
-## Verification
-
-Tested against the 1,006 real orders from 20260829: the Worker's aggregation
-reproduces the Python tool's item-sales figures exactly on all 13 tables.
+```bash
+cd ~/toast-tablelist/worker && npx wrangler deploy --var DRY_RUN:0
+```
