@@ -136,7 +136,7 @@ export function aggregate(orders, staff = {}) {
     if (!checks.length) continue;
 
     const r = { table, order: String(o.displayNumber ?? ""), orderGuid: o.guid,
-                checkGuids: [], itemSales: 0,
+                checkGuids: [], guest: "", itemSales: 0,
                 surcharge: 0, subtotal: 0, serviceCharge: 0, tax: 0, tips: 0,
                 paid: 0, checks: [], open: 0, servers: new Set(),
                 items: new Map(), firstRing: null, closedAt: null,
@@ -150,6 +150,7 @@ export function aggregate(orders, staff = {}) {
     for (const c of checks) {
       r.checks.push(String(c.displayNumber));
       r.checkGuids.push(c.guid);
+      if (!r.guest && c.tabName) r.guest = guestFromTab(c.tabName, table);
       if (c.paymentStatus === "OPEN") { r.open++; allClosed = false; }
       r.subtotal += c.amount ?? 0;
       r.tax += c.taxAmount ?? 0;
@@ -223,6 +224,23 @@ export async function liveSpend(env, date = businessDate()) {
 const hhmm = (ms) => ms ? new Intl.DateTimeFormat("en-US", {
   timeZone: VENUE_TZ, hour: "numeric", minute: "2-digit" }).format(new Date(ms)) : "-";
 
+/**
+ * Servers type the guest name into the tab, sometimes prefixed with the table
+ * ("S2 Sinclair", "Dj 5 Juan"). Strip that prefix so the card is not repeating
+ * itself. Compared with spaces removed, since "Dj 5" and "DJ5" are the same
+ * table typed two ways.
+ */
+export function guestFromTab(tabName, table) {
+  if (!tabName) return "";
+  const words = String(tabName).trim().split(/\s+/);
+  const want = table.toLowerCase().replace(/\s+/g, "");
+  for (let n = Math.min(words.length, 3); n >= 1; n--) {
+    if (words.slice(0, n).join("").toLowerCase() === want)
+      return words.slice(n).join(" ");
+  }
+  return words.join(" ");
+}
+
 const esc = (s) => String(s).replace(/[&<>"]/g,
   (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -233,7 +251,8 @@ export function renderText(s) {
   if (!s.rows.length) return `TABLE SPEND - ${when}\nNo tables rung yet.`;
   const lines = [`TABLE SPEND - ${when}`];
   for (const r of s.rows) {
-    lines.push(`${r.table}${r.seatingCount > 1 ? ` (${r.seating}/${r.seatingCount})` : ""}` +
+    lines.push(`${r.table}${r.guest ? ` ${r.guest}` : ""}` +
+               `${r.seatingCount > 1 ? ` (${r.seating}/${r.seatingCount})` : ""}` +
                `  $${money(r.itemSales)}  ${hhmm(r.firstRing)}-` +
                `${r.closedAt ? hhmm(r.closedAt) : "open"}` +
                `  ord#${r.order}/chk#${r.checks.join(",#")}` +
@@ -264,7 +283,8 @@ export function renderHTML(s, { refresh = 60 } = {}) {
                        `<b>$${money(v.amount)}</b></li>`).join("");
     const span = `${hhmm(r.firstRing)} \u2013 ${r.closedAt ? hhmm(r.closedAt) : "open"}`;
     return `<article class="t${r.open ? " open" : ""}">
-      <header><h2>${esc(r.table)}${r.seatingCount > 1
+      <header><h2>${esc(r.table)}${r.guest
+        ? `<span class="guest">${esc(r.guest)}</span>` : ""}${r.seatingCount > 1
         ? `<span class="seat">seating ${r.seating} of ${r.seatingCount}</span>` : ""}</h2>
         <div class="amt">$${money(r.itemSales)}</div></header>
       <div class="srv">${esc([...r.servers].join(", ") || "no server")}${
@@ -311,6 +331,7 @@ export function renderHTML(s, { refresh = 60 } = {}) {
   .t header{display:flex;justify-content:space-between;align-items:baseline;gap:1rem}
   .t h2{margin:0;font-size:1.65rem;letter-spacing:.02em;display:flex;
         align-items:baseline;gap:.5rem;flex-wrap:wrap}
+  .guest{font-size:.95rem;font-weight:600;color:var(--dim)}
   .seat{font-size:.7rem;font-weight:700;letter-spacing:.04em;color:#000;
         background:var(--dim);border-radius:5px;padding:.1rem .4rem}
   .amt{font-size:1.65rem;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
