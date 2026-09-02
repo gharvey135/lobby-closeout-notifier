@@ -179,6 +179,36 @@ export default {
       return Response.json({ ok: true, tables: Object.keys(TABLES).length,
                              dryRun: env.DRY_RUN === "1" });
     }
+    // Set (or clear) tonight's float from the phone, then return to the page.
+    // Writes only to our own D1 -- Toast is never written to.
+    if (request.method === "GET" && url.pathname === "/float") {
+      if (!env.MINS_TOKEN || url.searchParams.get("key") !== env.MINS_TOKEN)
+        return new Response("Unauthorized", { status: 401 });
+      const date = url.searchParams.get("date") || businessDate();
+      const name = (url.searchParams.get("name") || "").trim();
+      try {
+        await env.DB.prepare(
+          "DELETE FROM staff_night WHERE business_date = ? AND role = 'float'")
+          .bind(date).run();
+        if (name) {
+          await env.DB.prepare(
+            "INSERT INTO staff_night (business_date, name, role) VALUES (?, ?, 'float') " +
+            "ON CONFLICT(business_date,name) DO UPDATE SET role='float'")
+            .bind(date, name).run();
+        }
+        // Drop the snapshot so the label shows immediately.
+        await env.DB.prepare("DELETE FROM spend_cache WHERE business_date = ?")
+          .bind(date).run();
+      } catch (e) {
+        console.error("/float:", e.stack);
+        return new Response(`error: ${e.message}`, { status: 500 });
+      }
+      const back = new URL(request.url);
+      back.pathname = "/tables";
+      back.searchParams.delete("name");
+      return Response.redirect(back.toString(), 302);
+    }
+
     // Live table spend, for reading on a phone during service. Pulls fresh
     // from Toast on every request -- roughly 2-4s, so nothing is ever stale.
     // Token-guarded: this is a public URL that returns revenue figures.

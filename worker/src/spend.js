@@ -95,15 +95,21 @@ async function declaredFloats(env, date) {
     env.DB.prepare("SELECT name, role FROM staff_night WHERE business_date = ?")
       .bind(date).all(),
   ]);
-  const role = new Map();
-  for (const r of standing.results ?? []) role.set(r.name, r.role);
-  // A float can differ night to night, so the nightly row wins.
-  for (const r of night.results ?? []) role.set(r.name, r.role);
+  const nightRows = night.results ?? [];
+  // Naming a float for the night replaces the standing one outright rather
+  // than adding to it -- two people labelled float is never what was meant.
+  const nightHasFloat = nightRows.some((r) => r.role === "float");
+
   const floats = new Set(), never = new Set();
-  for (const [name, v] of role) {
-    if (v === "float") floats.add(name);
-    else if (v === "never") never.add(name);
+  for (const r of standing.results ?? []) {
+    if (r.role === "never") never.add(r.name);
+    else if (r.role === "float" && !nightHasFloat) floats.add(r.name);
   }
+  for (const r of nightRows) {
+    if (r.role === "float") floats.add(r.name);
+    else if (r.role === "never") never.add(r.name);
+  }
+  for (const n of never) floats.delete(n);
   return { floats, never };
 }
 
@@ -332,7 +338,8 @@ export async function liveSpend(env, date = businessDate(), opts = {}) {
     const everyone = [...r.servers, ...r.assisted];
     r.floats = everyone.filter((n) => roles.floats.has(n) && !roles.never.has(n));
   }
-  const out = { date, rows, orderCount: orders.length, floats: [...roles.floats] };
+  const out = { date, rows, orderCount: orders.length,
+                floats: [...roles.floats], never: [...roles.never] };
   await putCache(env, date, out).catch((e) => console.error("cache:", e.message));
   return out;
 }
@@ -496,6 +503,15 @@ export function renderHTML(s, { refresh = 60 } = {}) {
       [...new Set(s.rows.flatMap((r) => [...r.servers, ...r.assisted]))].sort()
         .map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select>
   </div>
+  <div class="filters">
+    <select id="fl" onchange="setFloat(this.value)">
+      <option value="">Float tonight: nobody</option>${
+      [...new Set(s.rows.flatMap((r) => [...r.servers, ...r.assisted]))].sort()
+        .filter((n) => !(s.never ?? []).includes(n))
+        .map((n) => `<option value="${esc(n)}"${
+          (s.floats ?? []).includes(n) ? " selected" : ""}>Float tonight: ${esc(n)}</option>`).join("")}
+    </select>
+  </div>
   <h1>TABLE SPEND</h1>
   <div class="tot" id="tot">$${money(total)}</div>
   <div class="as" id="cnt">${s.rows.length} seating${s.rows.length === 1 ? "" : "s"} &middot; as of ${
@@ -522,6 +538,15 @@ export function renderHTML(s, { refresh = 60 } = {}) {
       {minimumFractionDigits:2,maximumFractionDigits:2});
     var c=document.getElementById('cnt');
     c.textContent=n+' seating'+(n===1?'':'s')+c.textContent.slice(c.textContent.indexOf(' \u00b7'));
+  }
+  // Set tonight's float straight from the phone. Writes the nightly override
+  // and comes back to this page.
+  function setFloat(name){
+    var u=new URL(location.href);
+    u.pathname='/float';
+    u.searchParams.set('date','${s.date}');
+    u.searchParams.set('name',name);
+    location.href=u;
   }
   function go(step){
     var d=new Date('${iso}T12:00:00Z');
