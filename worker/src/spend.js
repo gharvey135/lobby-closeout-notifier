@@ -474,7 +474,10 @@ export function renderHTML(s, { refresh = 60 } = {}) {
         ? ` &middot; card surcharge $${money(r.surcharge)}` : ""} &middot;
         tax $${money(r.tax)} &middot; svc $${money(r.serviceCharge)} &middot;
         tips $${money(r.tips)} &middot; collected $${money(r.paid + r.tips)}${
-          r.cards > 1 ? ` &middot; split across ${r.cards} cards` : ""}</div>
+          r.cards > 1 ? ` &middot; split across ${r.cards} cards` : ""}${
+          r.open && !r.cards
+            ? ' &middot; <b>card not run yet \u2014 subtotal excludes the card surcharge</b>'
+            : ""}</div>
     </article>`;
   }).join("");
 
