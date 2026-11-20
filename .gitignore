@@ -13,3 +13,7 @@ __pycache__/
 *.pyc
 node_modules/
 .wrangler/
+
+# Weekend minimums report: guest names, and a local venv
+reports/out/
+reports/.venv/

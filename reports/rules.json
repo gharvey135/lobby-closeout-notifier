@@ -1,0 +1,13 @@
+{
+  "minimum": 1000,
+  "window": { "startHour": 21, "hours": 6 },
+  "cutoff": "00:30",
+  "reopenMergeMinutes": 30,
+  "excludeGuests": ["Navid"],
+  "staffNames": {
+    "Maddietaubin Taubin": "Maddie"
+  },
+  "itemNames": {
+    "Titos": "Tito's"
+  }
+}
