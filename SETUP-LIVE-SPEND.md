@@ -1,7 +1,9 @@
 # Live table spend on your phone — setup
 
 Adds a phone-readable live table spend page to the existing `lobby-closeout`
-Worker. Not deployed yet — every step below is yours to run.
+Worker. Deployed and in use by managers during service. The steps below are
+how it was set up, and how to redeploy. Commands run from the repo root unless
+they say otherwise.
 
 Minimums live in TableList, so minimum alerting is parked. This is Toast data
 only: table, spend, server, guests, and what was ordered.
@@ -9,7 +11,7 @@ only: table, spend, server, guests, and what was ordered.
 ## 1. Create the new D1 tables
 
 ```bash
-cd ~/toast-tablelist/worker
+cd worker
 npx wrangler d1 execute lobby-closeout --remote --file schema.sql
 ```
 
@@ -113,5 +115,5 @@ Redeploy after code changes -- **always with the flag**, or the closeout
 notifier goes silent:
 
 ```bash
-cd ~/toast-tablelist/worker && npx wrangler deploy --var DRY_RUN:0
+cd worker && npx wrangler deploy --var DRY_RUN:0
 ```

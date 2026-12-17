@@ -5,13 +5,12 @@ night, and which bottle girl had them.
 
 ## Run it
 
-Easiest: in Claude Code, type `/weekend-minimums`. It runs everything below,
+Easiest: in Claude Code, type `/weekend-minimums` (a local command on the venue's machine, not in this repo). It runs everything below,
 shows the tables in chat, and uploads a Google Sheet.
 
-By hand:
+By hand, from the repo root:
 
 ```bash
-cd ~/toast-tablelist
 source ~/.toast-tablelist/env
 node reports/weekend_minimums.mjs                    # most recent weekend
 node reports/weekend_minimums.mjs --fri 2026-09-18   # a specific weekend

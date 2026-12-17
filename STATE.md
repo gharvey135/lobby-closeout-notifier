@@ -1,3 +1,5 @@
+> Note (2026-12-16): this is a historical status log for the Telegram close-out notifier (`notifier/`) only. It is not the status of the table spend page. See [README.md](README.md).
+
 # Lobby close-out notifier — current state
 
 Last updated: 2026-09-02
