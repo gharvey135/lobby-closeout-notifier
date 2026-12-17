@@ -76,27 +76,6 @@ cd notifier
 node test_worker.mjs     # 24/24 passed
 ```
 
-## Limits
-
-- **`worker/` has no automated tests.** The spend page was checked by hand
-  against Toast Web (see `SETUP-LIVE-SPEND.md`, "Accuracy"). Rebuilding the
-  sample exercises `renderHTML()` but checks nothing.
-- **There is no offline mode for the live page.** Running `worker/` needs Toast
-  API credentials and a Cloudflare account with the D1 database and secrets.
-  The only thing that runs without them is the sample build.
-- **The notifier is not proven on a real shift.** Its last status log
-  ([`STATE.md`](STATE.md), 2026-09-02) says so, and gives the steps to check it.
-- **Toast data has gaps.** A bottle rung with no table cannot be credited to a
-  table, and Toast records no employee on line items, so the float is inferred
-  from who opens checks and takes payments. Both are described in
-  `SETUP-LIVE-SPEND.md`.
-- **Deploying `worker/` needs a flag.** `DRY_RUN` is `"1"` in
-  `worker/wrangler.toml`; deploy with `npx wrangler deploy --var DRY_RUN:0` or
-  its Telegram summaries go quiet. The notifier defaults to sending, on purpose.
-- **Secrets live outside the repo**, in Cloudflare Worker secrets and, for the
-  local scripts, in `~/.toast-tablelist/` on the venue's machine. None are
-  committed.
-
 ## Docs
 
 - [`SETUP-LIVE-SPEND.md`](SETUP-LIVE-SPEND.md): spend page setup, use, accuracy and limits.
