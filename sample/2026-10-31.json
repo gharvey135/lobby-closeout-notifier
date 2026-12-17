@@ -1,0 +1,511 @@
+{
+ "date": "20261031",
+ "orderCount": 1620,
+ "note": "One night (Saturday Oct 31, 2026, Halloween weekend) from The Lobby's live table spend page. Guest names removed; staff names replaced with labels.",
+ "floats": [],
+ "declared": [],
+ "never": [],
+ "onShift": [
+  "Server C",
+  "Server B",
+  "Server F",
+  "Server D",
+  "Server A",
+  "Server E"
+ ],
+ "rows": [
+  {
+   "table": "DJ1",
+   "orders": [
+    "171"
+   ],
+   "checks": [
+    "171"
+   ],
+   "guest": "",
+   "itemSales": 1200,
+   "surcharge": 0,
+   "subtotal": 1200,
+   "serviceCharge": 276,
+   "tax": 102.46,
+   "tips": 60,
+   "paid": 1578.46,
+   "open": 0,
+   "servers": [
+    "Server A"
+   ],
+   "assisted": [],
+   "items": {
+    "Maestro Dobel Diamante (Bottle)": {
+     "qty": 3,
+     "amount": 1200
+    }
+   },
+   "cards": 1,
+   "firstRing": 1793504102714,
+   "openedAt": 1793504102323,
+   "closedAt": 1793513748856,
+   "seatingCount": 1,
+   "seating": 1,
+   "floats": []
+  },
+  {
+   "table": "DJ4",
+   "orders": [
+    "642"
+   ],
+   "checks": [
+    "642"
+   ],
+   "guest": "",
+   "itemSales": 1689.1999999999998,
+   "surcharge": 0,
+   "subtotal": 1689.2,
+   "serviceCharge": 388.51,
+   "tax": 144.24,
+   "tips": 100,
+   "paid": 2221.95,
+   "open": 0,
+   "servers": [
+    "Server B"
+   ],
+   "assisted": [],
+   "items": {
+    "Lalo Silver (Bottle)": {
+     "qty": 4,
+     "amount": 1600
+    },
+    "Red Bull": {
+     "qty": 4,
+     "amount": 24
+    },
+    "Bottle Water": {
+     "qty": 20,
+     "amount": 65.2
+    }
+   },
+   "cards": 2,
+   "firstRing": 1793508072817,
+   "openedAt": 1793508072560,
+   "closedAt": 1793518172581,
+   "seatingCount": 1,
+   "seating": 1,
+   "floats": []
+  },
+  {
+   "table": "DJ5",
+   "orders": [
+    "459"
+   ],
+   "checks": [
+    "459"
+   ],
+   "guest": "",
+   "itemSales": 1175,
+   "surcharge": 0,
+   "subtotal": 1175,
+   "serviceCharge": 270.24,
+   "tax": 100.33,
+   "tips": 58.75,
+   "paid": 1545.57,
+   "open": 0,
+   "servers": [
+    "Server C"
+   ],
+   "assisted": [],
+   "items": {
+    "Titos (Bottle)": {
+     "qty": 1,
+     "amount": 375
+    },
+    "Maestro Dobel Diamante (Bottle)": {
+     "qty": 2,
+     "amount": 800
+    }
+   },
+   "cards": 1,
+   "firstRing": 1793506760379,
+   "openedAt": 1793506760010,
+   "closedAt": 1793511001976,
+   "seatingCount": 2,
+   "seating": 1,
+   "floats": []
+  },
+  {
+   "table": "DJ5",
+   "orders": [
+    "1128"
+   ],
+   "checks": [
+    "1128"
+   ],
+   "guest": "",
+   "itemSales": 400,
+   "surcharge": 0,
+   "subtotal": 400,
+   "serviceCharge": 132.24,
+   "tax": 34.66,
+   "tips": 0,
+   "paid": 566.9,
+   "open": 0,
+   "servers": [
+    "Server C"
+   ],
+   "assisted": [],
+   "items": {
+    "Maestro Dobel Diamante (Bottle)": {
+     "qty": 1,
+     "amount": 400
+    },
+    "House Champagne Bottle": {
+     "qty": 1,
+     "amount": 0
+    }
+   },
+   "cards": 1,
+   "firstRing": 1793511840239,
+   "openedAt": 1793511839773,
+   "closedAt": 1793511968940,
+   "seatingCount": 2,
+   "seating": 2,
+   "floats": []
+  },
+  {
+   "table": "DJ6",
+   "orders": [
+    "1116"
+   ],
+   "checks": [
+    "1116"
+   ],
+   "guest": "",
+   "itemSales": 1200,
+   "surcharge": 0,
+   "subtotal": 1200,
+   "serviceCharge": 276,
+   "tax": 102.46,
+   "tips": 84,
+   "paid": 1578.46,
+   "open": 0,
+   "servers": [
+    "Server A"
+   ],
+   "assisted": [],
+   "items": {
+    "Maestro Dobel Diamante (Bottle)": {
+     "qty": 3,
+     "amount": 1200
+    }
+   },
+   "cards": 1,
+   "firstRing": 1793511766391,
+   "openedAt": 1793511766017,
+   "closedAt": 1793518547449,
+   "seatingCount": 1,
+   "seating": 1,
+   "floats": []
+  },
+  {
+   "table": "F1",
+   "orders": [
+    "173"
+   ],
+   "checks": [
+    "173"
+   ],
+   "guest": "",
+   "itemSales": 1552.1599999999999,
+   "surcharge": 0,
+   "subtotal": 1552.16,
+   "serviceCharge": 357,
+   "tax": 132.39,
+   "tips": 77.33,
+   "paid": 2041.55,
+   "open": 0,
+   "servers": [
+    "Server A"
+   ],
+   "assisted": [],
+   "items": {
+    "Bottle Water": {
+     "qty": 16,
+     "amount": 52.159999999999975
+    },
+    "Don Julio 70 (Bottle)": {
+     "qty": 3,
+     "amount": 1500
+    }
+   },
+   "cards": 1,
+   "firstRing": 1793504113224,
+   "openedAt": 1793504112914,
+   "closedAt": 1793517428739,
+   "seatingCount": 1,
+   "seating": 1,
+   "floats": []
+  },
+  {
+   "table": "F2",
+   "orders": [
+    "958"
+   ],
+   "checks": [
+    "958"
+   ],
+   "guest": "",
+   "itemSales": 1153.3,
+   "surcharge": 0,
+   "subtotal": 1153.3,
+   "serviceCharge": 265.26,
+   "tax": 98.46,
+   "tips": 80.73,
+   "paid": 1517.02,
+   "open": 0,
+   "servers": [
+    "Server D"
+   ],
+   "assisted": [],
+   "items": {
+    "Bottle Water": {
+     "qty": 5,
+     "amount": 16.3
+    },
+    "Red Bull": {
+     "qty": 2,
+     "amount": 12
+    },
+    "Titos (Bottle)": {
+     "qty": 3,
+     "amount": 1125
+    }
+   },
+   "cards": 1,
+   "firstRing": 1793510455999,
+   "openedAt": 1793510455730,
+   "closedAt": 1793517473996,
+   "seatingCount": 1,
+   "seating": 1,
+   "floats": []
+  },
+  {
+   "table": "F3",
+   "orders": [
+    "267"
+   ],
+   "checks": [
+    "267"
+   ],
+   "guest": "",
+   "itemSales": 1175,
+   "surcharge": 0,
+   "subtotal": 1175,
+   "serviceCharge": 270.24,
+   "tax": 100.33,
+   "tips": 0,
+   "paid": 1545.57,
+   "open": 0,
+   "servers": [
+    "Server E"
+   ],
+   "assisted": [],
+   "items": {
+    "Maestro Dobel Diamante (Bottle)": {
+     "qty": 2,
+     "amount": 800
+    },
+    "Titos (Bottle)": {
+     "qty": 1,
+     "amount": 375
+    }
+   },
+   "cards": 1,
+   "firstRing": 1793505150520,
+   "openedAt": 1793505150063,
+   "closedAt": 1793514051960,
+   "seatingCount": 1,
+   "seating": 1,
+   "floats": []
+  },
+  {
+   "table": "F4",
+   "orders": [
+    "645"
+   ],
+   "checks": [
+    "645",
+    "1103"
+   ],
+   "guest": "",
+   "itemSales": 1710.56,
+   "surcharge": 0,
+   "subtotal": 1710.56,
+   "serviceCharge": 577.4300000000001,
+   "tax": 148.37,
+   "tips": 0,
+   "paid": 2436.36,
+   "open": 0,
+   "servers": [
+    "Server B"
+   ],
+   "assisted": [],
+   "items": {
+    "Lalo Silver (Bottle)": {
+     "qty": 3,
+     "amount": 400
+    },
+    "Bottle Water": {
+     "qty": 6,
+     "amount": 19.56
+    },
+    "Red Bull": {
+     "qty": 7,
+     "amount": 42
+    },
+    "Modelo Bottle": {
+     "qty": 7,
+     "amount": 49
+    },
+    "1925 Blanco (Bottle)": {
+     "qty": 2,
+     "amount": 1200
+    }
+   },
+   "cards": 2,
+   "firstRing": 1793508088991,
+   "openedAt": 1793508088702,
+   "closedAt": 1793519201778,
+   "seatingCount": 1,
+   "seating": 1,
+   "floats": []
+  },
+  {
+   "table": "F5",
+   "orders": [
+    "395"
+   ],
+   "checks": [
+    "395"
+   ],
+   "guest": "",
+   "itemSales": 1224,
+   "surcharge": 0,
+   "subtotal": 1224,
+   "serviceCharge": 281.52,
+   "tax": 104.52,
+   "tips": 0,
+   "paid": 1610.04,
+   "open": 0,
+   "servers": [
+    "Server C"
+   ],
+   "assisted": [],
+   "items": {
+    "Patron Silver (Bottle)": {
+     "qty": 1,
+     "amount": 400
+    },
+    "Red Bull": {
+     "qty": 4,
+     "amount": 24
+    },
+    "Buchanan's 12 (Bottle)": {
+     "qty": 1,
+     "amount": 400
+    },
+    "Lalo Silver (Bottle)": {
+     "qty": 1,
+     "amount": 400
+    }
+   },
+   "cards": 2,
+   "firstRing": 1793506246760,
+   "openedAt": 1793506246358,
+   "closedAt": 1793507877514,
+   "seatingCount": 1,
+   "seating": 1,
+   "floats": []
+  },
+  {
+   "table": "F6",
+   "orders": [
+    "1002"
+   ],
+   "checks": [
+    "1002"
+   ],
+   "guest": "",
+   "itemSales": 575,
+   "surcharge": 0,
+   "subtotal": 575,
+   "serviceCharge": 132.24,
+   "tax": 49.1,
+   "tips": 30,
+   "paid": 756.34,
+   "open": 0,
+   "servers": [
+    "Server F"
+   ],
+   "assisted": [],
+   "items": {
+    "Maestro Dobel Diamante (Bottle)": {
+     "qty": 1,
+     "amount": 400
+    },
+    "House Champagne Bottle": {
+     "qty": 1,
+     "amount": 175
+    }
+   },
+   "cards": 1,
+   "firstRing": 1793510838726,
+   "openedAt": 1793510838424,
+   "closedAt": 1793512854234,
+   "seatingCount": 1,
+   "seating": 1,
+   "floats": []
+  },
+  {
+   "table": "S1",
+   "orders": [
+    "409"
+   ],
+   "checks": [
+    "409"
+   ],
+   "guest": "",
+   "itemSales": 2328.38,
+   "surcharge": 0,
+   "subtotal": 2328.38,
+   "serviceCharge": 535.52,
+   "tax": 198.79,
+   "tips": 69.85,
+   "paid": 3062.69,
+   "open": 0,
+   "servers": [
+    "Server D"
+   ],
+   "assisted": [],
+   "items": {
+    "Espolon (Bottle)": {
+     "qty": 6,
+     "amount": 2250
+    },
+    "Bottle Water": {
+     "qty": 13,
+     "amount": 42.379999999999995
+    },
+    "Red Bull": {
+     "qty": 6,
+     "amount": 36
+    }
+   },
+   "cards": 1,
+   "firstRing": 1793506386798,
+   "openedAt": 1793506386344,
+   "closedAt": 1793515549171,
+   "seatingCount": 1,
+   "seating": 1,
+   "floats": []
+  }
+ ]
+}

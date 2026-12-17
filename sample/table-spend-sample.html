@@ -1,0 +1,265 @@
+<!doctype html><html lang="en"><head>
+<meta name="robots" content="noindex">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Sample: table spend, Sat Oct 31 2026 · The Lobby</title>
+<style>
+  :root{color-scheme:dark;--bg:#0b0d10;--card:#161a20;--line:#252b34;
+        --fg:#f2f5f8;--dim:#9aa5b1;--accent:#4ade80;--warn:#fbbf24}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+       padding:env(safe-area-inset-top) 0 3rem}
+  .top{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);
+       padding:.7rem 1rem .9rem;z-index:2}
+  .nav{display:flex;align-items:center;gap:.5rem;margin-bottom:.5rem}
+  .nav button{background:var(--card);color:var(--fg);border:1px solid var(--line);
+       border-radius:10px;font-size:1.2rem;line-height:1;padding:.5rem .8rem;cursor:pointer}
+  .nav button:active{background:var(--line)}
+  .datebtn{flex:1;position:relative;display:flex;align-items:center;justify-content:center;
+       background:var(--card);border:1px solid var(--line);border-radius:10px;
+       padding:.55rem .6rem;font-weight:600;font-size:.95rem}
+  .datebtn input{position:absolute;inset:0;opacity:0;width:100%;height:100%;border:0}
+  .filters{display:flex;gap:.5rem;margin-bottom:.6rem}
+  .filters select{flex:1;min-width:0;background:var(--card);color:var(--fg);
+       border:1px solid var(--line);border-radius:10px;padding:.5rem .6rem;
+       font-size:.9rem;font-weight:600;-webkit-appearance:none;appearance:none}
+  .top h1{margin:0;font-size:.72rem;letter-spacing:.12em;color:var(--dim);font-weight:600}
+  .tot{font-size:2rem;font-weight:700;letter-spacing:-.02em;margin-top:.05rem}
+  .as{font-size:.78rem;color:var(--dim)}
+  main{padding:1rem;display:grid;gap:.85rem}
+  .t{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:.9rem 1rem}
+  .t.open{border-color:var(--warn)}
+  .t header{display:flex;justify-content:space-between;align-items:baseline;gap:1rem}
+  .t h2{margin:0;font-size:1.65rem;letter-spacing:.02em;display:flex;
+        align-items:baseline;gap:.5rem;flex-wrap:wrap}
+  .guest{font-size:.95rem;font-weight:600;color:var(--dim)}
+  .seat{font-size:.7rem;font-weight:700;letter-spacing:.04em;color:#000;
+        background:var(--dim);border-radius:5px;padding:.1rem .4rem}
+  .amt{font-size:1.65rem;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
+  .srv{margin:.35rem 0 .1rem;font-size:1rem;font-weight:600;color:var(--fg);
+       display:flex;justify-content:space-between;align-items:baseline;gap:1rem}
+  .lbl{font-size:.7rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase;
+       color:var(--dim);flex:none}
+  .asst{margin-left:.45rem;font-weight:600;font-size:.85rem;color:var(--accent)}
+  .meta{color:var(--dim);font-size:.8rem;margin-bottom:.55rem}
+  .badge{background:var(--warn);color:#000;border-radius:5px;padding:.05rem .4rem;
+         font-size:.68rem;font-weight:700;margin-left:.35rem;vertical-align:middle}
+  ul.items{list-style:none;margin:0;padding:.6rem 0 0;border-top:1px solid var(--line)}
+  ul.items li{display:flex;justify-content:space-between;gap:1rem;padding:.16rem 0;font-size:.9rem}
+  ul.items b{font-variant-numeric:tabular-nums;font-weight:600}
+  .sub{margin-top:.6rem;padding-top:.5rem;border-top:1px solid var(--line);
+       color:var(--dim);font-size:.75rem}
+  .empty{color:var(--dim);text-align:center;padding:3rem 1rem}
+  a.refresh{position:fixed;right:1rem;bottom:1rem;background:var(--accent);color:#04170c;
+      text-decoration:none;font-weight:700;padding:.8rem 1.15rem;border-radius:999px;
+      box-shadow:0 6px 20px rgba(0,0,0,.5)}
+</style></head><body>
+<div style="background:#F0B429;color:#111;font:600 13px/1.45 -apple-system,system-ui,sans-serif;padding:10px 14px;text-align:center">
+Sample page, not the live one. A frozen copy of one night, Saturday Oct 31, 2026 (Halloween weekend), at The Lobby Social Bar.
+Guest names are removed and staff names are replaced with labels.
+<a href="https://github.com/gharvey135/venue-integration#running-in-production-at-the-lobby" style="color:#111">Read how it works</a></div>
+<div class="top">
+  <div class="nav">
+    
+    <label class="datebtn">Sat, Oct 31
+    </label>
+    
+  </div>
+  <div class="filters">
+    <select id="ft" onchange="applyFilter()"><option value="">All tables</option><option value="DJ1">DJ1</option><option value="DJ4">DJ4</option><option value="DJ5">DJ5</option><option value="DJ6">DJ6</option><option value="F1">F1</option><option value="F2">F2</option><option value="F3">F3</option><option value="F4">F4</option><option value="F5">F5</option><option value="F6">F6</option><option value="S1">S1</option></select>
+    <select id="fs" onchange="applyFilter()"><option value="">All staff</option><option value="Server A">Server A</option><option value="Server B">Server B</option><option value="Server C">Server C</option><option value="Server D">Server D</option><option value="Server E">Server E</option><option value="Server F">Server F</option></select>
+  </div>
+  <h1>TABLE SPEND</h1>
+  <div class="tot" id="tot">$15,382.60</div>
+  <div class="as" id="cnt">12 seatings &middot; full night</div>
+</div>
+<main><article class="t"
+      data-table="DJ1" data-staff="Server A" data-amt="1200">
+      <header><h2>DJ1</h2>
+        <div class="amt">$1,200.00</div></header>
+      <div class="srv"><span>Server A
+        </span><span class="lbl">subtotal</span></div>
+      <div class="meta">10:35 PM – 1:15 AM &middot; order #171
+        &middot; check #171</div>
+      <ul class="items"><li><span>3&times; Maestro Dobel Diamante (Bottle)</span><b>$1,200.00</b></li></ul>
+      <div class="sub">products $1,200.00 &middot;
+        tax $102.46 &middot; svc $276.00 &middot;
+        tips $60.00 &middot; collected $1,638.46</div>
+    </article><article class="t"
+      data-table="DJ4" data-staff="Server B" data-amt="1689.2">
+      <header><h2>DJ4</h2>
+        <div class="amt">$1,689.20</div></header>
+      <div class="srv"><span>Server B
+        </span><span class="lbl">subtotal</span></div>
+      <div class="meta">11:41 PM – 1:29 AM &middot; order #642
+        &middot; check #642</div>
+      <ul class="items"><li><span>4&times; Lalo Silver (Bottle)</span><b>$1,600.00</b></li><li><span>20&times; Bottle Water</span><b>$65.20</b></li><li><span>4&times; Red Bull</span><b>$24.00</b></li></ul>
+      <div class="sub">products $1,689.20 &middot;
+        tax $144.24 &middot; svc $388.51 &middot;
+        tips $100.00 &middot; collected $2,321.95 &middot; split across 2 cards</div>
+    </article><article class="t"
+      data-table="DJ5" data-staff="Server C" data-amt="1175">
+      <header><h2>DJ5<span class="seat">seating 1 of 2</span></h2>
+        <div class="amt">$1,175.00</div></header>
+      <div class="srv"><span>Server C
+        </span><span class="lbl">subtotal</span></div>
+      <div class="meta">11:19 PM – 12:30 AM &middot; order #459
+        &middot; check #459</div>
+      <ul class="items"><li><span>2&times; Maestro Dobel Diamante (Bottle)</span><b>$800.00</b></li><li><span>1&times; Titos (Bottle)</span><b>$375.00</b></li></ul>
+      <div class="sub">products $1,175.00 &middot;
+        tax $100.33 &middot; svc $270.24 &middot;
+        tips $58.75 &middot; collected $1,604.32</div>
+    </article><article class="t"
+      data-table="DJ5" data-staff="Server C" data-amt="400">
+      <header><h2>DJ5<span class="seat">seating 2 of 2</span></h2>
+        <div class="amt">$400.00</div></header>
+      <div class="srv"><span>Server C
+        </span><span class="lbl">subtotal</span></div>
+      <div class="meta">12:44 AM – 12:46 AM &middot; order #1128
+        &middot; check #1128</div>
+      <ul class="items"><li><span>1&times; Maestro Dobel Diamante (Bottle)</span><b>$400.00</b></li><li><span>1&times; House Champagne Bottle</span><b>$0.00</b></li></ul>
+      <div class="sub">products $400.00 &middot;
+        tax $34.66 &middot; svc $132.24 &middot;
+        tips $0.00 &middot; collected $566.90</div>
+    </article><article class="t"
+      data-table="DJ6" data-staff="Server A" data-amt="1200">
+      <header><h2>DJ6</h2>
+        <div class="amt">$1,200.00</div></header>
+      <div class="srv"><span>Server A
+        </span><span class="lbl">subtotal</span></div>
+      <div class="meta">12:42 AM – 1:35 AM &middot; order #1116
+        &middot; check #1116</div>
+      <ul class="items"><li><span>3&times; Maestro Dobel Diamante (Bottle)</span><b>$1,200.00</b></li></ul>
+      <div class="sub">products $1,200.00 &middot;
+        tax $102.46 &middot; svc $276.00 &middot;
+        tips $84.00 &middot; collected $1,662.46</div>
+    </article><article class="t"
+      data-table="F1" data-staff="Server A" data-amt="1552.16">
+      <header><h2>F1</h2>
+        <div class="amt">$1,552.16</div></header>
+      <div class="srv"><span>Server A
+        </span><span class="lbl">subtotal</span></div>
+      <div class="meta">10:35 PM – 1:17 AM &middot; order #173
+        &middot; check #173</div>
+      <ul class="items"><li><span>3&times; Don Julio 70 (Bottle)</span><b>$1,500.00</b></li><li><span>16&times; Bottle Water</span><b>$52.16</b></li></ul>
+      <div class="sub">products $1,552.16 &middot;
+        tax $132.39 &middot; svc $357.00 &middot;
+        tips $77.33 &middot; collected $2,118.88</div>
+    </article><article class="t"
+      data-table="F2" data-staff="Server D" data-amt="1153.3">
+      <header><h2>F2</h2>
+        <div class="amt">$1,153.30</div></header>
+      <div class="srv"><span>Server D
+        </span><span class="lbl">subtotal</span></div>
+      <div class="meta">12:20 AM – 1:17 AM &middot; order #958
+        &middot; check #958</div>
+      <ul class="items"><li><span>3&times; Titos (Bottle)</span><b>$1,125.00</b></li><li><span>5&times; Bottle Water</span><b>$16.30</b></li><li><span>2&times; Red Bull</span><b>$12.00</b></li></ul>
+      <div class="sub">products $1,153.30 &middot;
+        tax $98.46 &middot; svc $265.26 &middot;
+        tips $80.73 &middot; collected $1,597.75</div>
+    </article><article class="t"
+      data-table="F3" data-staff="Server E" data-amt="1175">
+      <header><h2>F3</h2>
+        <div class="amt">$1,175.00</div></header>
+      <div class="srv"><span>Server E
+        </span><span class="lbl">subtotal</span></div>
+      <div class="meta">10:52 PM – 1:20 AM &middot; order #267
+        &middot; check #267</div>
+      <ul class="items"><li><span>2&times; Maestro Dobel Diamante (Bottle)</span><b>$800.00</b></li><li><span>1&times; Titos (Bottle)</span><b>$375.00</b></li></ul>
+      <div class="sub">products $1,175.00 &middot;
+        tax $100.33 &middot; svc $270.24 &middot;
+        tips $0.00 &middot; collected $1,545.57</div>
+    </article><article class="t"
+      data-table="F4" data-staff="Server B" data-amt="1710.56">
+      <header><h2>F4</h2>
+        <div class="amt">$1,710.56</div></header>
+      <div class="srv"><span>Server B
+        </span><span class="lbl">subtotal</span></div>
+      <div class="meta">11:41 PM – 1:46 AM &middot; order #645
+        &middot; checks #645, #1103</div>
+      <ul class="items"><li><span>2&times; 1925 Blanco (Bottle)</span><b>$1,200.00</b></li><li><span>3&times; Lalo Silver (Bottle)</span><b>$400.00</b></li><li><span>7&times; Modelo Bottle</span><b>$49.00</b></li><li><span>7&times; Red Bull</span><b>$42.00</b></li><li><span>6&times; Bottle Water</span><b>$19.56</b></li></ul>
+      <div class="sub">products $1,710.56 &middot;
+        tax $148.37 &middot; svc $577.43 &middot;
+        tips $0.00 &middot; collected $2,436.36 &middot; split across 2 cards</div>
+    </article><article class="t"
+      data-table="F5" data-staff="Server C" data-amt="1224">
+      <header><h2>F5</h2>
+        <div class="amt">$1,224.00</div></header>
+      <div class="srv"><span>Server C
+        </span><span class="lbl">subtotal</span></div>
+      <div class="meta">11:10 PM – 11:37 PM &middot; order #395
+        &middot; check #395</div>
+      <ul class="items"><li><span>1&times; Patron Silver (Bottle)</span><b>$400.00</b></li><li><span>1&times; Buchanan's 12 (Bottle)</span><b>$400.00</b></li><li><span>1&times; Lalo Silver (Bottle)</span><b>$400.00</b></li><li><span>4&times; Red Bull</span><b>$24.00</b></li></ul>
+      <div class="sub">products $1,224.00 &middot;
+        tax $104.52 &middot; svc $281.52 &middot;
+        tips $0.00 &middot; collected $1,610.04 &middot; split across 2 cards</div>
+    </article><article class="t"
+      data-table="F6" data-staff="Server F" data-amt="575">
+      <header><h2>F6</h2>
+        <div class="amt">$575.00</div></header>
+      <div class="srv"><span>Server F
+        </span><span class="lbl">subtotal</span></div>
+      <div class="meta">12:27 AM – 1:00 AM &middot; order #1002
+        &middot; check #1002</div>
+      <ul class="items"><li><span>1&times; Maestro Dobel Diamante (Bottle)</span><b>$400.00</b></li><li><span>1&times; House Champagne Bottle</span><b>$175.00</b></li></ul>
+      <div class="sub">products $575.00 &middot;
+        tax $49.10 &middot; svc $132.24 &middot;
+        tips $30.00 &middot; collected $786.34</div>
+    </article><article class="t"
+      data-table="S1" data-staff="Server D" data-amt="2328.38">
+      <header><h2>S1</h2>
+        <div class="amt">$2,328.38</div></header>
+      <div class="srv"><span>Server D
+        </span><span class="lbl">subtotal</span></div>
+      <div class="meta">11:13 PM – 1:45 AM &middot; order #409
+        &middot; check #409</div>
+      <ul class="items"><li><span>6&times; Espolon (Bottle)</span><b>$2,250.00</b></li><li><span>13&times; Bottle Water</span><b>$42.38</b></li><li><span>6&times; Red Bull</span><b>$36.00</b></li></ul>
+      <div class="sub">products $2,328.38 &middot;
+        tax $198.79 &middot; svc $535.52 &middot;
+        tips $69.85 &middot; collected $3,132.54</div>
+    </article></main>
+<script>
+  // Keep the access key (and any other params) when changing date.
+  function nav(d){var u=new URL(location.href);u.searchParams.set('date',d);location.href=u;}
+  function pick(v){ if(v) nav(v.replace(/-/g,'')); }
+  // Filtering is local to the page - no reload, and the total above always
+  // reflects what you are actually looking at.
+  // The page reloads itself every 60s, which would otherwise drop whatever
+  // you had filtered to. Selections are remembered and reapplied on load.
+  function applyFilter(save){
+    var t=document.getElementById('ft').value, w=document.getElementById('fs').value;
+    if(save!==false){ try{ localStorage.setItem('lobbyFilter', t+' '+w); }catch(e){} }
+    var sum=0, n=0;
+    document.querySelectorAll('article.t').forEach(function(el){
+      var staff=(el.dataset.staff||'').split('|');
+      var show=(!t||el.dataset.table===t)&&(!w||staff.indexOf(w)>=0);
+      el.style.display=show?'':'none';
+      if(show){ n++; sum+=parseFloat(el.dataset.amt||'0'); }
+    });
+    document.getElementById('tot').textContent='$'+sum.toLocaleString('en-US',
+      {minimumFractionDigits:2,maximumFractionDigits:2});
+    var c=document.getElementById('cnt');
+    c.textContent=n+' seating'+(n===1?'':'s')+c.textContent.slice(c.textContent.indexOf(' ·'));
+  }
+  (function restoreFilter(){
+    var v=null;
+    try{ v=localStorage.getItem('lobbyFilter'); }catch(e){}
+    if(!v) return;
+    var p=v.split(' '), ft=document.getElementById('ft'), fs=document.getElementById('fs');
+    // Only reapply a value that still exists tonight.
+    function pick(sel,val){
+      if(!val) return;
+      for(var i=0;i<sel.options.length;i++) if(sel.options[i].value===val){ sel.value=val; return; }
+    }
+    pick(ft,p[0]); pick(fs,p[1]);
+    if(ft.value||fs.value) applyFilter(false);
+  })();
+  function go(step){
+    var d=new Date('2026-10-31T12:00:00Z');
+    d.setUTCDate(d.getUTCDate()+step);
+    nav(d.toISOString().slice(0,10).replace(/-/g,''));
+  }
+</script>
+</body></html>
